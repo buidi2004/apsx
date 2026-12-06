@@ -39,10 +39,10 @@ COPY RogAdmin/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
     && mkdir -p /app/data /app/wwwroot/uploads
 
-ENV ASPNETCORE_ENVIRONMENT=Production
-ENV Database__Provider=Sqlite
-ENV "ConnectionStrings__Sqlite=Data Source=/app/data/rogadmin.db;Cache=Shared;Mode=ReadWriteCreate;Pooling=True;"
-ENV DOTNET_RUNNING_IN_CONTAINER=true
+ENV ASPNETCORE_ENVIRONMENT="Production" \
+    Database__Provider="Sqlite" \
+    ConnectionStrings__Sqlite="Data Source=/app/data/rogadmin.db;Cache=Shared;Mode=ReadWriteCreate;Pooling=True;" \
+    DOTNET_RUNNING_IN_CONTAINER="true"
 
 EXPOSE 8080
 
