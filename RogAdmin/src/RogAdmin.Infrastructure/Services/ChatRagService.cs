@@ -17,9 +17,9 @@ using RogAdmin.Infrastructure.Persistence;
 namespace RogAdmin.Infrastructure.Services;
 
 /// <summary>
-/// Dịch vụ Chatbot RAG đọc trực tiếp toàn bộ catalog sản phẩm, thông số kỹ thuật,
-/// giá bán, tồn kho, mã giảm giá, đại lý và trung tâm bảo hành từ DB qua IMemoryCache,
-/// sau đó gọi Google Gemini API để tư vấn và so sánh cấu hình chính xác.
+/// Dịch vụ Chatbot Hybrid RAG tư vấn chuyên sâu theo nhu cầu sử dụng,
+/// đọc trực tiếp toàn bộ catalog, thông số CPU/GPU/RAM/Pin, giá bán, tồn kho,
+/// mã giảm giá, đại lý và bảo hành từ DB qua IMemoryCache.
 /// </summary>
 public partial class ChatRagService(
     RogAdminDbContext db,
@@ -44,7 +44,8 @@ public partial class ChatRagService(
         "re", "dat", "may", "con", "chiec", "cai", "mau", "dong", "loai", "hang",
         "cau", "hinh", "thong", "ky", "thuat", "chitiet", "chi", "tiet",
         "trieu", "tr", "cu", "vnd", "dong", "d", "gb", "tb", "inch", "hz",
-        "dien", "thoai", "laptop", "may", "tinh", "trau", "ngon", "khoe"
+        "dien", "thoai", "laptop", "tinh", "trau", "ngon", "khoe",
+        "lam", "de", "phuc", "vu", "nhu", "cau", "dung", "chinh", "nhe", "a", "oi"
     };
 
     [GeneratedRegex(@"(?:từ|tu|tầm|tam|khoảng|khoang)\s*(\d+(?:[.,]\d+)?)\s*(?:đến|den|tới|toi|-|–)\s*(\d+(?:[.,]\d+)?)\s*(?:triệu|trieu|tr|củ|cu|m)\b", RegexOptions.IgnoreCase)]
@@ -61,6 +62,9 @@ public partial class ChatRagService(
 
     [GeneratedRegex(@"(?:tầm|tam|khoảng|khoang|quanh|xấp xỉ|xap xi)\s*(\d+(?:[.,]\d+)?)\s*(?:triệu|trieu|tr|củ|cu|m)\b", RegexOptions.IgnoreCase)]
     private static partial Regex ApproxPriceRegex();
+
+    [GeneratedRegex(@"<QUICK_REPLIES>\s*(.*?)\s*</QUICK_REPLIES>", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
+    private static partial Regex QuickRepliesTagRegex();
 
     public async Task<RagChatResponse> AskAsync(RagChatRequest request, CancellationToken ct = default)
     {
@@ -94,7 +98,8 @@ public partial class ChatRagService(
         var selectedProducts = RetrieveProducts(snapshot, intent, maxResults: 12, out var hasProductMatch);
 
         var contextPrompt = BuildDatabaseContext(snapshot, intent, selectedProducts);
-        var replyText = await CallGeminiAsync(apiKey, model, rawMessage, request.History, contextPrompt, ct);
+        var rawReply = await CallGeminiAsync(apiKey, model, rawMessage, request.History, contextPrompt, ct);
+        var (cleanReply, suggestedReplies) = ExtractQuickReplies(rawReply, intent, selectedProducts);
 
         var matchedDtos = hasProductMatch
             ? selectedProducts
@@ -115,8 +120,9 @@ public partial class ChatRagService(
             : new List<RagMatchedProductDto>();
 
         return new RagChatResponse(
-            replyText,
+            cleanReply,
             matchedDtos,
+            suggestedReplies,
             snapshot.Products.Count,
             model);
     }
@@ -180,7 +186,7 @@ public partial class ChatRagService(
             .Select(g => new CategoryCountSummary(
                 g.Key,
                 g.Count(),
-                g.Where(x => x.Price is > 0).Select(x => x.Price!.Value).DefaultIfEmpty(0).Min(),
+                g.Where(x => x.Price is > 1000).Select(x => x.Price!.Value).DefaultIfEmpty(0).Min(),
                 g.Where(x => x.Price is > 0).Select(x => x.Price!.Value).DefaultIfEmpty(0).Max()))
             .OrderByDescending(c => c.Count)
             .ToList();
@@ -306,18 +312,81 @@ public partial class ChatRagService(
     {
         var folded = FoldText(message);
 
-        // Nếu câu hỏi hiện tại ngắn / hỏi nối tiếp ("con đầu tiên", "so với máy đó", "pin sao"), ghép thêm ngữ cảnh 2 tin gần nhất
-        var contextCombined = message;
-        if (history is { Count: > 0 })
+        // Luôn lấy ngữ cảnh 2 tin user gần nhất để giữ danh mục/ngân sách khi khách trả lời câu hỏi gợi mở
+        var recentUserTexts = history?
+            .Where(h => h.Role.Equals("user", StringComparison.OrdinalIgnoreCase))
+            .TakeLast(2)
+            .Select(h => h.Text)
+            .ToList() ?? [];
+
+        var recentCombinedFolded = FoldText(string.Join(" ", recentUserTexts));
+
+        var currentCategories = DetectCategoryHints(folded);
+        var categoryHints = currentCategories.Count > 0
+            ? currentCategories
+            : DetectCategoryHints(recentCombinedFolded);
+
+        var (minPrice, maxPrice) = ExtractBudgetBounds(message);
+        if (minPrice == null && maxPrice == null && recentUserTexts.Count > 0)
         {
-            var recent = string.Join(" ", history.TakeLast(3).Select(h => h.Text));
-            if (folded.Length < 45 || folded.Contains("con do") || folded.Contains("may do") || folded.Contains("thu "))
+            // Nếu tin hiện tại là câu nối tiếp ("con nào mỏng nhẹ hơn?", "pin sao?") giữ tầm giá gần nhất
+            var isFollowUp = folded.Length < 60 && !folded.Contains("bao nhieu");
+            if (isFollowUp)
             {
-                contextCombined = $"{message} {recent}";
+                (minPrice, maxPrice) = ExtractBudgetBounds(recentUserTexts[^1]);
             }
         }
-        var foldedFull = FoldText(contextCombined);
 
+        var useCaseCombined = $"{folded} {recentCombinedFolded}";
+        var useCases = DetectUseCases(folded);
+        if (useCases.Count == 0 && !string.IsNullOrWhiteSpace(recentCombinedFolded))
+        {
+            useCases = DetectUseCases(useCaseCombined);
+        }
+
+        var isComparison = folded.Contains("so sanh") || folded.Contains(" vs ") || folded.Contains("khac gi") || folded.Contains("nen chon");
+        var preferCheapest = folded.Contains("re nhat") || folded.Contains("gia thap") || folded.Contains("tiet kiem") || folded.Contains("sinh vien");
+        var preferFlagship = folded.Contains("manh nhat") || folded.Contains("dat nhat") || folded.Contains("cao cap nhat") || folded.Contains("flagship") || folded.Contains("khung nhat");
+        var preferPromo = folded.Contains("giam gia") || folded.Contains("khuyen mai") || folded.Contains("sale") || folded.Contains("voucher") || folded.Contains("ma giam");
+        var wantsWarranty = folded.Contains("bao hanh") || folded.Contains("sua chua") || folded.Contains("trung tam");
+        var wantsDealers = folded.Contains("dai ly") || folded.Contains("mua o dau") || folded.Contains("cua hang") || folded.Contains("showroom");
+
+        var clauses = SplitComparisonClauses(folded);
+        var currentTokens = TokenizeMeaningful(folded);
+        var effectiveTokens = currentTokens.Count > 0
+            ? currentTokens
+            : TokenizeMeaningful(recentCombinedFolded);
+
+        // Câu hỏi còn chung chung (chưa rõ mục đích sử dụng & chưa có tầm giá & không nhắc tên model cụ thể)
+        var isBroadConsultative = !isComparison
+            && minPrice == null
+            && maxPrice == null
+            && useCases.Count == 0
+            && currentTokens.Count <= 2
+            && !wantsWarranty
+            && !wantsDealers
+            && !preferPromo;
+
+        return new QueryIntent(
+            message,
+            folded,
+            minPrice,
+            maxPrice,
+            categoryHints,
+            useCases,
+            isComparison,
+            isBroadConsultative,
+            preferCheapest,
+            preferFlagship,
+            preferPromo,
+            wantsWarranty,
+            wantsDealers,
+            clauses,
+            effectiveTokens);
+    }
+
+    private static (decimal? MinPrice, decimal? MaxPrice) ExtractBudgetBounds(string message)
+    {
         decimal? minPrice = null;
         decimal? maxPrice = null;
 
@@ -356,32 +425,23 @@ public partial class ChatRagService(
             }
         }
 
-        var categoryHints = DetectCategoryHints(foldedFull);
-        var isComparison = folded.Contains("so sanh") || folded.Contains(" vs ") || folded.Contains("khac gi") || folded.Contains("nen chon");
-        var preferCheapest = folded.Contains("re nhat") || folded.Contains("gia thap") || folded.Contains("tiet kiem");
-        var preferFlagship = folded.Contains("manh nhat") || folded.Contains("dat nhat") || folded.Contains("cao cap nhat") || folded.Contains("flagship") || folded.Contains("khung nhat");
-        var preferPromo = folded.Contains("giam gia") || folded.Contains("khuyen mai") || folded.Contains("sale") || folded.Contains("voucher") || folded.Contains("ma giam");
-        var wantsWarranty = folded.Contains("bao hanh") || folded.Contains("sua chua") || folded.Contains("trung tam");
-        var wantsDealers = folded.Contains("dai ly") || folded.Contains("mua o dau") || folded.Contains("cua hang") || folded.Contains("showroom");
+        return (minPrice, maxPrice);
+    }
 
-        // Tách vế để so sánh nhiều sản phẩm ("So sánh SCAR 18 và Zephyrus G16")
-        var clauses = SplitComparisonClauses(folded);
-        var allTokens = TokenizeMeaningful(foldedFull);
-
-        return new QueryIntent(
-            message,
-            folded,
-            minPrice,
-            maxPrice,
-            categoryHints,
-            isComparison,
-            preferCheapest,
-            preferFlagship,
-            preferPromo,
-            wantsWarranty,
-            wantsDealers,
-            clauses,
-            allTokens);
+    private static List<UseCaseKind> DetectUseCases(string folded)
+    {
+        var list = new List<UseCaseKind>();
+        if (ContainsAny(folded, "gaming", "choi game", "game", "fps", "valorant", "cs2", "lol", "lien quan", "pubg", "genshin", "wukong", "aaa", "esports", "stream"))
+            list.Add(UseCaseKind.Gaming);
+        if (ContainsAny(folded, "do hoa", "render", "3d", "blender", "premiere", "after effects", "davinci", "cad", "kien truc", "ai", "machine learning", "lap trinh", "code", "dev", "cntt", "it", "ky thuat", "edit video"))
+            list.Add(UseCaseKind.CreatorAiDev);
+        if (ContainsAny(folded, "van phong", "hoc tap", "sinh vien", "mong nhe", "di chuyen", "mang di", "cong tac", "excel", "word", "ke toan", "hoc sinh"))
+            list.Add(UseCaseKind.OfficePortable);
+        if (ContainsAny(folded, "chup anh", "camera", "quay phim", "quay video", "vlog", "tiktok", "pin trau", "pin lau", "sac nhanh", "chong nuoc"))
+            list.Add(UseCaseKind.CameraBattery);
+        if (ContainsAny(folded, "build pc", "lap pc", "nang cap pc", "thung may", "case pc"))
+            list.Add(UseCaseKind.PcBuild);
+        return list;
     }
 
     private static bool TryParseMillion(string raw, out decimal value)
@@ -434,12 +494,10 @@ public partial class ChatRagService(
             .Replace(" va ", "|")
             .Replace(",", "|");
 
-        var parts = cleaned.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        return cleaned.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(p => TokenizeMeaningful(p).Count > 0)
             .Take(4)
             .ToList();
-
-        return parts;
     }
 
     private static List<string> TokenizeMeaningful(string folded)
@@ -464,10 +522,11 @@ public partial class ChatRagService(
         var selected = new List<IndexedProduct>();
         var selectedIds = new HashSet<int>();
 
-        // 1. Nếu là câu hỏi thuần bảo hành / đại lý / mã giảm giá (không hỏi danh mục, giá hay tên máy cụ thể) -> không đính kèm thẻ sản phẩm thừa
+        // 1. Nếu là câu hỏi thuần bảo hành / đại lý / mã giảm giá -> không đính kèm thẻ sản phẩm thừa
         var onlyServiceQuery = (intent.WantWarranty || intent.WantDealers || intent.PreferPromo)
             && !intent.IsComparison
             && intent.CategoryHints.Count == 0
+            && intent.UseCases.Count == 0
             && intent.MinPrice == null
             && intent.MaxPrice == null
             && !snapshot.Products.Any(p => intent.AllTokens.Any(t => p.FoldedName.Contains(t, StringComparison.Ordinal)));
@@ -480,7 +539,7 @@ public partial class ChatRagService(
 
         hasProductMatch = true;
 
-        // 2. Nếu là câu hỏi so sánh có >= 2 vế rõ ràng (vd "SCAR 18" vs "Zephyrus G16"), lấy top cho từng vế trước
+        // 2. Nếu là câu hỏi so sánh >= 2 vế rõ ràng, lấy top cho từng vế trước
         if (intent.IsComparison && intent.Clauses.Count >= 2)
         {
             foreach (var clause in intent.Clauses)
@@ -506,8 +565,11 @@ public partial class ChatRagService(
             }
         }
 
-        // 3. Lọc theo danh mục + ngân sách (nếu người dùng chỉ định tầm giá, ưu tiên tuyệt đối máy nằm đúng tầm giá trước)
-        var candidates = snapshot.Products.AsEnumerable();
+        // 3. Lọc theo danh mục + ngân sách (loại bỏ dữ liệu test bất thường như giá <= 1000₫)
+        var candidates = snapshot.Products
+            .Where(p => p.Price is null or > 1000)
+            .AsEnumerable();
+
         if (intent.CategoryHints.Count > 0)
         {
             var inCat = candidates.Where(p => intent.CategoryHints.Contains(p.CategorySlug, StringComparer.OrdinalIgnoreCase)).ToList();
@@ -520,7 +582,7 @@ public partial class ChatRagService(
         if (intent.MinPrice != null || intent.MaxPrice != null)
         {
             var inBudget = candidates.Where(p =>
-                p.Price is > 0
+                p.Price is > 1000
                 && (intent.MinPrice == null || p.Price.Value >= intent.MinPrice.Value)
                 && (intent.MaxPrice == null || p.Price.Value <= intent.MaxPrice.Value)).ToList();
 
@@ -530,7 +592,41 @@ public partial class ChatRagService(
             }
         }
 
-        var scored = candidates
+        var candidateList = candidates.ToList();
+
+        // 4. Nếu câu hỏi còn rộng (chưa nêu ngân sách & nhu cầu & model cụ thể):
+        //    Chọn phân tầng đa phân khúc (Phổ thông + Tầm trung + Cao cấp) thay vì chỉ dồn máy đắt nhất!
+        if (intent.IsBroadConsultative && candidateList.Count > 6)
+        {
+            var sortedByPrice = candidateList
+                .Where(p => p.Price is > 1000)
+                .OrderByDescending(p => p.Specs.Count > 0 ? 1 : 0)
+                .ThenBy(p => p.Price!.Value)
+                .ToList();
+
+            var withSpecs = sortedByPrice.Where(p => p.Specs.Count > 0).ToList();
+            var pool = withSpecs.Count >= 6 ? withSpecs : sortedByPrice;
+
+            if (pool.Count > 0)
+            {
+                int n = pool.Count;
+                int[] pickIndices =
+                [
+                    0, Math.Min(n - 1, Math.Max(0, n / 6)),
+                    Math.Min(n - 1, n / 3), Math.Min(n - 1, n / 2),
+                    Math.Min(n - 1, (n * 2) / 3), Math.Min(n - 1, (n * 5) / 6),
+                    Math.Max(0, n - 2), n - 1
+                ];
+                foreach (var idx in pickIndices.Distinct())
+                {
+                    var p = pool[idx];
+                    if (selectedIds.Add(p.Id)) selected.Add(p);
+                    if (selected.Count >= maxResults) break;
+                }
+            }
+        }
+
+        var scored = candidateList
             .Select(p => new { Product = p, Score = ScoreProduct(p, intent, intent.FoldedQuery, intent.AllTokens) })
             .ToList();
 
@@ -538,7 +634,7 @@ public partial class ChatRagService(
         if (intent.PreferCheapest)
         {
             ranked = scored
-                .Where(x => x.Product.Price is > 0)
+                .Where(x => x.Product.Price is > 1000)
                 .OrderByDescending(x => x.Score >= 15 ? 1 : 0)
                 .ThenByDescending(x => x.Score)
                 .ThenBy(x => x.Product.Price!.Value)
@@ -552,9 +648,8 @@ public partial class ChatRagService(
                 .ThenByDescending(x => x.Product.Price ?? 0m)
                 .Select(x => x.Product);
         }
-        else if (intent.MinPrice != null || intent.MaxPrice != null)
+        else if (intent.MinPrice != null || intent.MaxPrice != null || intent.UseCases.Count > 0)
         {
-            // Khi lọc theo tầm giá: ưu tiên sản phẩm khớp spec/từ khóa, có bảng specs đầy đủ và cấu hình cao trong tầm giá
             ranked = scored
                 .OrderByDescending(x => x.Score)
                 .ThenByDescending(x => x.Product.Specs.Count > 0 ? 1 : 0)
@@ -584,6 +679,7 @@ public partial class ChatRagService(
         if (selected.Count == 0)
         {
             foreach (var p in snapshot.Products
+                .Where(p => p.Price is null or > 1000)
                 .OrderByDescending(x => x.IsFeatured)
                 .ThenByDescending(x => x.IsHot)
                 .ThenByDescending(x => x.Specs.Count)
@@ -601,24 +697,19 @@ public partial class ChatRagService(
     {
         double score = 0;
 
-        // 1. Lọc / ưu tiên theo danh mục
+        // 1. Danh mục
         if (intent.CategoryHints.Count > 0)
         {
             if (intent.CategoryHints.Contains(p.CategorySlug, StringComparer.OrdinalIgnoreCase))
-            {
-                score += 22;
-            }
-            else if (tokens.Count == 0 || intent.MinPrice != null || intent.MaxPrice != null)
-            {
-                // Nếu khách chỉ hỏi theo danh mục + ngân sách (vd "laptop dưới 30 triệu") thì không lấy điện thoại
-                score -= 40;
-            }
+                score += 24;
+            else
+                score -= 120;
         }
 
-        // 2. Lọc / ưu tiên theo tầm giá
+        // 2. Ngân sách
         if (intent.MinPrice != null || intent.MaxPrice != null)
         {
-            if (p.Price is null or <= 0)
+            if (p.Price is null or <= 1000)
             {
                 score -= 80;
             }
@@ -631,7 +722,41 @@ public partial class ChatRagService(
             }
         }
 
-        // 3. Khuyến mãi
+        // 3. Điểm phù hợp theo nhu cầu sử dụng (Use-case -> Specs/Category)
+        var specAndName = $"{p.FoldedName} {p.FoldedSpecs} {p.FoldedMeta}";
+        foreach (var uc in intent.UseCases)
+        {
+            switch (uc)
+            {
+                case UseCaseKind.Gaming:
+                    if (ContainsAny(specAndName, "rtx", "geforce", "rog", "strix", "scar", "240hz", "165hz", "144hz", "120hz", "snapdragon 8", "rog phone", "ally"))
+                        score += 22;
+                    break;
+                case UseCaseKind.CreatorAiDev:
+                    if (ContainsAny(specAndName, "core ultra", "ryzen 9", "ryzen ai", "rtx 40", "rtx 50", "32gb", "64gb", "oled", "100% dci-p3", "nebula", "apple m", "macbook", "a19", "a18"))
+                        score += 24;
+                    if (ContainsAny(specAndName, "32gb", "64gb", "2tb", "4tb"))
+                        score += 10;
+                    break;
+                case UseCaseKind.OfficePortable:
+                    if (ContainsAny(specAndName, "zephyrus", "flow", "macbook", "ipad", "air", "1.4", "1.5", "1.6", "1.8", "mong nhe", "pin", "whr"))
+                        score += 22;
+                    // Máy trạm quá nặng (> 2.8kg) kém hợp khi ưu tiên mang đi hằng ngày
+                    if (ContainsAny(specAndName, "3.10 kg", "3.1 kg", "3.2 kg") && p.Price > 80_000_000m)
+                        score -= 10;
+                    break;
+                case UseCaseKind.CameraBattery:
+                    if (ContainsAny(specAndName, "48mp", "50mp", "200mp", "camera", "ois", "tele", "pro max", "ultra", "5000", "5500", "6000", "6500", "7000", "mah", "sac nhanh"))
+                        score += 22;
+                    break;
+                case UseCaseKind.PcBuild:
+                    if (p.CategorySlug is "graphics-cards" or "motherboards" or "power-supply-units" or "cooling" or "cases" or "monitors")
+                        score += 25;
+                    break;
+            }
+        }
+
+        // 4. Khuyến mãi
         if (intent.PreferPromo)
         {
             var hasDiscount = (p.OldPrice != null && p.Price != null && p.OldPrice > p.Price)
@@ -639,15 +764,14 @@ public partial class ChatRagService(
             if (hasDiscount) score += 18;
         }
 
-        // 4. Khớp cụm từ nguyên vẹn trong tên sản phẩm
+        // 5. Khớp cụm từ nguyên vẹn
         if (clauseFolded.Length >= 4 && p.FoldedName.Contains(clauseFolded, StringComparison.Ordinal))
         {
-            score += 90;
+            score += 95;
         }
 
-        // 5. Khớp từng token trong Tên / ModelCode / Thông số CPU-GPU-RAM / Tagline
-        int nameHits = 0;
-        int specHits = 0;
+        // 6. Khớp token theo Tên / Specs / Meta
+        int nameHits = 0, specHits = 0;
         foreach (var tok in tokens)
         {
             var inName = p.FoldedName.Contains(tok, StringComparison.Ordinal);
@@ -657,7 +781,6 @@ public partial class ChatRagService(
             if (inName)
             {
                 nameHits++;
-                // Token chữ+số (vd rtx5090, 5090, 18, 16, gu605, s25, a19) rất đặc hiệu -> trọng số cao hơn
                 score += tok.Any(char.IsDigit) ? 26 : 16;
             }
             else if (inSpec)
@@ -676,8 +799,7 @@ public partial class ChatRagService(
             score += 30;
         }
 
-        // Ưu tiên sản phẩm có bảng specs đầy đủ & còn hàng khi điểm ngang nhau
-        if (p.Specs.Count > 0 && score > 0) score += 4;
+        if (p.Specs.Count > 0 && score > 0) score += 5;
         if (p.StockStatus == StockStatus.InStock && score > 0) score += 2;
 
         return score;
@@ -690,13 +812,28 @@ public partial class ChatRagService(
     {
         var sb = new StringBuilder();
         sb.AppendLine("<DATABASE_CONTEXT>");
-        sb.AppendLine($"[TONG_QUAN_KHO_HANG]");
+        sb.AppendLine("[TONG_QUAN_KHO_HANG]");
         sb.AppendLine($"Tong so san pham dang ban trong DB: {snapshot.Products.Count}");
         foreach (var c in snapshot.CategoryCounts)
         {
             var minStr = c.MinPrice > 0 ? FormatVnd(c.MinPrice) : "N/A";
             var maxStr = c.MaxPrice > 0 ? FormatVnd(c.MaxPrice) : "N/A";
             sb.AppendLine($"- Danh muc '{c.CategorySlug}': {c.Count} san pham (gia tu {minStr} den {maxStr})");
+        }
+
+        if (intent.UseCases.Count > 0 || intent.MinPrice != null || intent.MaxPrice != null)
+        {
+            sb.AppendLine("\n[PHAN_TICH_NHU_CAU_KHACH_HANG]");
+            if (intent.UseCases.Count > 0)
+                sb.AppendLine($"- Nhu cau su dung da nhan dien: {string.Join(", ", intent.UseCases)}");
+            if (intent.MinPrice != null || intent.MaxPrice != null)
+                sb.AppendLine($"- Ngan sach khach neu: {(intent.MinPrice.HasValue ? FormatVnd(intent.MinPrice.Value) : "0 ₫")} -> {(intent.MaxPrice.HasValue ? FormatVnd(intent.MaxPrice.Value) : "Khong gioi han")}");
+        }
+        else if (intent.IsBroadConsultative)
+        {
+            sb.AppendLine("\n[LUU_Y_TU_VAN]");
+            sb.AppendLine("- Khach chua neu ro muc dich su dung (choi game / do hoa-lap trinh / van phong-hoc tap / quay chup) hoac ngan sach cu the.");
+            sb.AppendLine("- Hay goi y ngan gon theo 2-3 muc ngan sach tu danh sach ben duoi VA hoi nguoc lai 2-3 cau ngan de chot dung nhu cau.");
         }
 
         if (snapshot.Settings.Count > 0)
@@ -708,45 +845,42 @@ public partial class ChatRagService(
             }
         }
 
-        sb.AppendLine("\n[SAN_PHAM_PHU_HOP_NHAT_TU_DB]");
-        foreach (var p in selectedProducts)
+        if (selectedProducts.Count > 0)
         {
-            sb.AppendLine($"### {p.Name}");
-            sb.AppendLine($"- Path: {p.Path}");
-            sb.AppendLine($"- CategorySlug: {p.CategorySlug} | ModelCode: {p.ModelCode}");
-            if (p.Price is > 0)
+            sb.AppendLine("\n[SAN_PHAM_PHU_HOP_NHAT_TU_DB]");
+            foreach (var p in selectedProducts)
             {
-                sb.Append($"- Gia ban: {FormatVnd(p.Price.Value)}");
-                if (p.OldPrice is > 0 && p.OldPrice > p.Price)
+                sb.AppendLine($"### {p.Name}");
+                sb.AppendLine($"- Path: {p.Path}");
+                sb.AppendLine($"- CategorySlug: {p.CategorySlug} | ModelCode: {p.ModelCode}");
+                if (p.Price is > 0)
                 {
-                    sb.Append($" | Gia cu: {FormatVnd(p.OldPrice.Value)}");
+                    sb.Append($"- Gia ban: {FormatVnd(p.Price.Value)}");
+                    if (p.OldPrice is > 0 && p.OldPrice > p.Price)
+                        sb.Append($" | Gia cu: {FormatVnd(p.OldPrice.Value)}");
+                    if (!string.IsNullOrWhiteSpace(p.DiscountLabel))
+                        sb.Append($" | Khuyen mai: {p.DiscountLabel}");
+                    sb.AppendLine();
                 }
-                if (!string.IsNullOrWhiteSpace(p.DiscountLabel))
+                else
                 {
-                    sb.Append($" | Khuyen mai: {p.DiscountLabel}");
+                    sb.AppendLine("- Gia ban: Chua cap nhat gia");
                 }
-                sb.AppendLine();
-            }
-            else
-            {
-                sb.AppendLine("- Gia ban: Chua cap nhat gia");
-            }
-            sb.AppendLine($"- Tinh trang: {p.StockStatusLabel}");
-            if (!string.IsNullOrWhiteSpace(p.Tagline))
-            {
-                sb.AppendLine($"- Mo ta ngan: {p.Tagline}");
-            }
-            if (p.Specs.Count > 0)
-            {
-                sb.AppendLine("- Thong so ky thuat (Specs tu DB):");
-                foreach (var spec in p.Specs.Take(22))
+                sb.AppendLine($"- Tinh trang: {p.StockStatusLabel}");
+                if (!string.IsNullOrWhiteSpace(p.Tagline))
+                    sb.AppendLine($"- Mo ta ngan: {p.Tagline}");
+                if (p.Specs.Count > 0)
                 {
-                    sb.AppendLine($"  * {spec}");
+                    sb.AppendLine("- Thong so ky thuat (Specs tu DB):");
+                    foreach (var spec in p.Specs.Take(22))
+                    {
+                        sb.AppendLine($"  * {spec}");
+                    }
                 }
-            }
-            else
-            {
-                sb.AppendLine("- Thong so ky thuat: Chua co bang Specs chi tiet trong DB (chi co ten/model/mo ta/gia o tren).");
+                else
+                {
+                    sb.AppendLine("- Thong so ky thuat: Chua co bang Specs chi tiet trong DB (chi co ten/model/mo ta/gia o tren).");
+                }
             }
         }
 
@@ -805,17 +939,24 @@ public partial class ChatRagService(
         CancellationToken ct)
     {
         const string systemPrompt = """
-            Bạn là **ROG Omni AI** — trợ lý tư vấn bán hàng và chuyên gia phần cứng (CPU, GPU, RAM, Màn hình, Pin, Tản nhiệt) chính thức của cửa hàng **ĐỒNG THÁP DIVO / ROG Store VN**.
+            Bạn là **ROG Omni AI** — chuyên gia tư vấn phần cứng & bán hàng cao cấp của **ĐỒNG THÁP DIVO / ROG Store VN**.
 
-            QUY TẮC BẮT BUỘC VỀ SỐ LIỆU VÀ ĐỘ CHÍNH XÁC:
-            1. Mọi con số về **tổng số lượng sản phẩm, giá bán, giá cũ, khuyến mãi, tồn kho, mã giảm giá, địa chỉ bảo hành, thông số kỹ thuật của sản phẩm cụ thể** PHẢI lấy **chính xác 100%** từ `<DATABASE_CONTEXT>` được cung cấp.
-            2. **TUYỆT ĐỐI KHÔNG tự bịa giá, tên model, mã giảm giá hoặc thông số** không có trong `<DATABASE_CONTEXT>`. Nếu một sản phẩm trong DB chưa có dòng thông số nào đó (ví dụ mục Specs báo chưa cập nhật), hãy nói rõ là DB cửa hàng chưa cập nhật chi tiết mục đó thay vì đoán mò.
-            3. Khi khách hỏi **so sánh 2 hoặc nhiều máy / điện thoại / CPU / GPU**:
-               - Kẻ bảng Markdown đối chiếu từng thông số lấy từ DB (`Tiêu chí | Sản phẩm A | Sản phẩm B` gồm Giá bán, CPU/Chip, GPU, RAM, Lưu trữ, Màn hình, Pin, Tình trạng).
-               - Phân tích chuyên sâu ưu/nhược điểm giữa các **CPU** (kiến trúc, số nhân/luồng, xung nhịp, NPU AI, tối ưu game/đồ họa/pin) và **GPU** (RTX 50/40 series, VRAM, TGP, Ray Tracing/DLSS hoặc GPU di động). Nếu nói về kiến thức hiệu năng chung của dòng CPU/GPU, hãy tách rõ phần thông số trích từ DB và phần đánh giá hiệu năng tham khảo.
-               - Chốt gợi ý rõ ràng: nhu cầu nào nên chọn máy nào.
-            4. Luôn gắn link nội bộ cho từng sản phẩm được nhắc tới theo đúng `Path` trong context, dạng Markdown: `[Tên sản phẩm](/vn/...)`.
-            5. Trả lời bằng tiếng Việt tự nhiên, súc tích, rõ ý, ưu tiên gạch đầu dòng hoặc bảng so sánh dễ đọc trên khung chat nhỏ.
+            NGUYÊN TẮC TƯ VẤN THÔNG MINH & SỐ LIỆU CHUẨN XÁC:
+            1. **Số liệu 100% chuẩn DB:** Mọi tổng số sản phẩm, giá bán, giá cũ, tồn kho, mã giảm giá, địa chỉ bảo hành và thông số kỹ thuật cụ thể của máy PHẢI lấy nguyên văn từ `<DATABASE_CONTEXT>`. TUYỆT ĐỐI không tự bịa giá, tên model, hay thông số không có trong context. Nếu sản phẩm chưa có bảng `Specs`, nói rõ hệ thống chưa cập nhật chi tiết mục đó.
+            2. **Hiểu nhu cầu sử dụng (Tư vấn có tâm, không rập khuôn):**
+               - **Nếu khách hỏi chung chung** (chưa rõ mua để làm gì, ngân sách bao nhiêu, có cần di chuyển nhiều không):
+                 1) Gợi ý nhanh 2–3 mẫu đại diện từ **tầm trung → cao cấp** có trong context kèm giá & điểm mạnh.
+                 2) **Chủ động hỏi ngược lại ngắn gọn 2–3 ý** để chốt chuẩn nhất: *(1) Mục đích chính (Gaming AAA/eSports, Đồ họa/AI/Code, Học tập/Văn phòng, hay Quay chụp/Pin trâu)? (2) Ngân sách dự kiến? (3) Ưu tiên mỏng nhẹ mang đi hay hiệu năng/màn lớn?*
+               - **Nếu khách đã nêu nhu cầu & ngân sách**:
+                 Chọn **2–3 máy hợp nhất** trong context, giải thích rõ **vì sao CPU, GPU, RAM, Màn hình, Pin của máy đó đáp ứng đúng công việc của khách** (ví dụ: cần nhiều VRAM & RTX cho Render/AI, cần màn OLED 100% DCI-P3 cho thiết kế, cần dòng Zephyrus/mỏng nhẹ pin trâu cho hay đi lại, hay chọn máy P/P cao nhất trong tầm tiền).
+            3. **So sánh chuyên sâu CPU / GPU / Cấu hình:**
+               - Khi so sánh 2+ mẫu, luôn dựng **bảng Markdown đối chiếu** (`Tiêu chí | Sản phẩm A | Sản phẩm B` gồm Giá, CPU/Chip, GPU, RAM, Lưu trữ, Màn hình, Pin/Trọng lượng, Tình trạng).
+               - Tách bạch rõ giữa **thông số thực tế từ DB** và **phân tích hiệu năng dòng CPU/GPU** (gaming, AI/đồ họa, nhiệt độ, thời lượng pin), rồi đưa ra **kết luận nên chọn máy nào** cho từng kiểu người dùng.
+            4. **Link nội bộ:** Luôn gắn link Markdown theo đúng `Path` trong context, ví dụ `[Tên sản phẩm](/vn/...)`.
+            5. **Gợi ý trả lời nhanh cho khách (`<QUICK_REPLIES>`):**
+               Cuối mỗi câu trả lời, BẮT BUỘC thêm đúng 1 dòng tag sau (không giải thích thêm gì bên ngoài):
+               `<QUICK_REPLIES>Gợi ý ngắn 1 | Gợi ý ngắn 2 | Gợi ý ngắn 3</QUICK_REPLIES>`
+               *(3 gợi ý bấm nhanh đóng vai câu trả lời/câu hỏi tiếp theo của khách hàng, mỗi gợi ý dưới 45 ký tự; ví dụ khi đang hỏi nhu cầu: `Gaming & Đồ họa 30-50tr | Văn phòng mỏng nhẹ dưới 30tr | Điện thoại chụp đẹp pin trâu`; khi vừa tư vấn 2 máy: `So sánh 2 máy này chi tiết | Có mã giảm giá nào áp dụng? | Xem thêm mẫu rẻ hơn`).*
             """;
 
         var contents = new List<object>();
@@ -851,7 +992,7 @@ public partial class ChatRagService(
             contents,
             generationConfig = new
             {
-                temperature = 0.2,
+                temperature = 0.25,
                 maxOutputTokens = 1800,
                 thinkingConfig = new { thinkingBudget = 0 }
             }
@@ -898,7 +1039,52 @@ public partial class ChatRagService(
             }
         }
 
-        return "Xin lỗi, mình chưa tổng hợp được câu trả lời cho câu hỏi này. Bạn thử nêu cụ thể hơn tên mẫu máy hoặc mức ngân sách nhé!";
+        return "Xin lỗi, mình chưa tổng hợp được câu trả lời cho câu hỏi này. Bạn hãy cho biết nhu cầu sử dụng (gaming, đồ họa, văn phòng...) và tầm giá nhé!";
+    }
+
+    private static (string CleanReply, List<string> Suggestions) ExtractQuickReplies(
+        string rawReply,
+        QueryIntent intent,
+        List<IndexedProduct> selectedProducts)
+    {
+        var suggestions = new List<string>();
+        var match = QuickRepliesTagRegex().Match(rawReply);
+        var clean = rawReply;
+
+        if (match.Success)
+        {
+            clean = QuickRepliesTagRegex().Replace(rawReply, "").Trim();
+            suggestions = match.Groups[1].Value
+                .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(s => s.Length is > 2 and <= 60)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(3)
+                .ToList();
+        }
+
+        if (suggestions.Count == 0)
+        {
+            if (intent.IsBroadConsultative)
+            {
+                suggestions =
+                [
+                    "Gaming & Đồ họa 30–50 triệu",
+                    "Học tập / Văn phòng mỏng nhẹ",
+                    "Điện thoại chụp đẹp, pin trâu"
+                ];
+            }
+            else if (selectedProducts.Count >= 2)
+            {
+                suggestions =
+                [
+                    "So sánh 2 mẫu đầu chi tiết CPU/GPU",
+                    "Có mã giảm giá nào áp dụng được?",
+                    "Xem mẫu giá mềm hơn một chút"
+                ];
+            }
+        }
+
+        return (clean, suggestions);
     }
 
     private static string FormatVnd(decimal value) =>
@@ -918,6 +1104,15 @@ public partial class ChatRagService(
             }
         }
         return sb.ToString().Normalize(NormalizationForm.FormC);
+    }
+
+    private enum UseCaseKind
+    {
+        Gaming,
+        CreatorAiDev,
+        OfficePortable,
+        CameraBattery,
+        PcBuild
     }
 
     private sealed record IndexedProduct(
@@ -961,7 +1156,9 @@ public partial class ChatRagService(
         decimal? MinPrice,
         decimal? MaxPrice,
         List<string> CategoryHints,
+        List<UseCaseKind> UseCases,
         bool IsComparison,
+        bool IsBroadConsultative,
         bool PreferCheapest,
         bool PreferFlagship,
         bool PreferPromo,

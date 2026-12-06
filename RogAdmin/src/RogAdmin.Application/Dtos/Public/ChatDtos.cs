@@ -29,5 +29,6 @@ public sealed record RagMatchedProductDto(
 public sealed record RagChatResponse(
     string Reply,
     List<RagMatchedProductDto> MatchedProducts,
+    List<string> SuggestedReplies,
     int TotalCatalogProducts,
     string Model);

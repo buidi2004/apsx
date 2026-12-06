@@ -1049,6 +1049,7 @@ export const RogApi = {
       basePath: string;
       highlights: string[];
     }[];
+    suggestedReplies: string[];
     totalCatalogProducts: number;
     model: string;
   }> {

@@ -26,14 +26,15 @@ interface ChatTurn {
   role: "user" | "model";
   text: string;
   matchedProducts?: MatchedProduct[];
+  suggestedReplies?: string[];
   isError?: boolean;
 }
 
 const STARTER_PROMPTS = [
-  "Tư vấn laptop gaming tầm 30 triệu",
+  "Tư vấn giúp mình chọn laptop phù hợp",
+  "Mình cần điện thoại tầm 15–20tr chụp đẹp, pin trâu",
   "So sánh ROG Strix SCAR 18 và Zephyrus G16",
-  "Điện thoại nào chip mạnh, pin trâu?",
-  "Có mã giảm giá & bảo hành ở TP.HCM không?",
+  "Học CNTT / Làm AI & Render tầm 40tr chọn máy nào?",
 ];
 
 function formatVnd(price: number | null): string {
@@ -214,7 +215,7 @@ export default function RogChatWidget({
     {
       id: "welcome",
       role: "model",
-      text: "Chào bạn! Mình là **ROG Omni AI**, kết nối trực tiếp kho **649+ sản phẩm** từ hệ thống. Bạn cần tìm máy theo tầm giá, xem thông số hay **so sánh CPU / GPU** giữa các mẫu nào?",
+      text: "Chào bạn! Mình là **ROG Omni AI**. Để tư vấn chuẩn nhất từ **649+ sản phẩm** thực tế, bạn cho mình biết: **bạn mua máy dùng cho việc gì** *(Gaming, Đồ họa/AI, Học tập/Văn phòng, Quay chụp)* và **tầm giá dự kiến** nhé!",
     },
   ]);
 
@@ -279,6 +280,7 @@ export default function RogChatWidget({
           role: "model",
           text: res.reply,
           matchedProducts: res.matchedProducts ?? [],
+          suggestedReplies: res.suggestedReplies ?? [],
         },
       ]);
     } catch (err) {
@@ -305,7 +307,7 @@ export default function RogChatWidget({
       {
         id: "welcome",
         role: "model",
-        text: "Cuộc trò chuyện đã được làm mới! Bạn muốn hỏi về laptop, điện thoại, card đồ họa hay so sánh cấu hình nào?",
+        text: "Cuộc trò chuyện đã được làm mới! Bạn muốn tìm máy cho nhu cầu gì *(Gaming, Đồ họa/AI, Văn phòng, Chụp ảnh)* và tầm giá bao nhiêu?",
       },
     ]);
   };
@@ -354,7 +356,7 @@ export default function RogChatWidget({
             className="rog-chat-messages"
             data-lenis-prevent
           >
-            {messages.map((m) => (
+            {messages.map((m, msgIdx) => (
               <div
                 key={m.id}
                 className={`rog-chat-turn ${
@@ -407,6 +409,24 @@ export default function RogChatWidget({
                     ))}
                   </div>
                 )}
+
+                {msgIdx === messages.length - 1 &&
+                  !sending &&
+                  m.suggestedReplies &&
+                  m.suggestedReplies.length > 0 && (
+                    <div className="rog-chat-starters">
+                      {m.suggestedReplies.map((qr) => (
+                        <button
+                          key={qr}
+                          type="button"
+                          className="rog-chat-starter-chip"
+                          onClick={() => sendMessage(qr)}
+                        >
+                          {qr}
+                        </button>
+                      ))}
+                    </div>
+                  )}
               </div>
             ))}
 
