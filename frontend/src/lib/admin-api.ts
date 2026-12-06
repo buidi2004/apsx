@@ -572,11 +572,22 @@ async function adminFetch<T>(
   });
 
   if (res.status === 401) {
-    clearAdminAuth();
-    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/admin/login")) {
-      window.location.href = "/admin/login";
+    const isAuthCall = path.startsWith("/auth/");
+    if (!isAuthCall) {
+      clearAdminAuth();
+      if (typeof window !== "undefined" && !window.location.pathname.startsWith("/vn/account/login")) {
+        window.location.href = "/vn/account/login?redirect=/admin";
+      }
+      throw new AdminApiError(401, "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
     }
-    throw new AdminApiError(401, "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+    let msg = "Tên đăng nhập hoặc mật khẩu không đúng.";
+    try {
+      const data = await res.json();
+      msg = data?.message || data?.title || msg;
+    } catch {
+      // ignore json parse error
+    }
+    throw new AdminApiError(401, msg);
   }
 
   if (!res.ok) {

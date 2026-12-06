@@ -7,8 +7,8 @@ import RogNavbar from "@/components/sites/rog-asus/RogNavbar";
 import RogPromoBar from "@/components/sites/rog-asus/RogPromoBar";
 import RogFooter from "@/components/sites/rog-asus/RogFooter";
 import RogChatWidget from "@/components/sites/rog-asus/RogChatWidget";
-import { RogApi, saveCustomerAuth } from "@/lib/api-client";
-import { AdminApi, saveAdminAuth } from "@/lib/admin-api";
+import { unifiedLogin } from "@/lib/unified-auth";
+import { getAdminToken } from "@/lib/admin-api";
 
 const inputStyle = {
   width: "100%",
@@ -33,24 +33,23 @@ export default function CustomerLoginPage() {
     const raw = new URLSearchParams(window.location.search).get("redirect");
     if (raw && raw.startsWith("/") && !raw.startsWith("//")) {
       queueMicrotask(() => setRedirectTo(raw));
+      if (raw.startsWith("/admin") && getAdminToken()) {
+        router.replace(raw);
+      }
     }
-  }, []);
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
-    const identifier = email.trim();
     try {
-      if (!identifier.includes("@")) {
-        const adminAuth = await AdminApi.auth.login(identifier, password);
-        saveAdminAuth(adminAuth);
-        router.push("/admin");
-        return;
+      const auth = await unifiedLogin(email.trim(), password);
+      if (auth.accountType === "Admin") {
+        router.push(redirectTo.startsWith("/admin") ? redirectTo : "/admin");
+      } else {
+        router.push(redirectTo.startsWith("/admin") ? "/vn/account" : redirectTo);
       }
-      const auth = await RogApi.customerLogin(identifier, password);
-      saveCustomerAuth(auth);
-      router.push(redirectTo);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đăng nhập thất bại.");
     } finally {
@@ -64,8 +63,15 @@ export default function CustomerLoginPage() {
       <RogPromoBar />
       <main style={{ background: "#0a0a0c", color: "#fff", minHeight: "70vh", padding: "70px 24px 110px" }}>
         <div style={{ maxWidth: "460px", margin: "0 auto", background: "#111116", border: "1px solid #26262e", borderRadius: "6px", padding: "32px" }}>
-          <span style={{ color: "#ff0036", fontSize: "11px", fontWeight: 800, letterSpacing: "2px" }}>{"// ROG ELITE MEMBER"}</span>
+          <span style={{ color: "#ff0036", fontSize: "11px", fontWeight: 800, letterSpacing: "2px" }}>
+            {redirectTo.startsWith("/admin") ? "// ROG ADMIN & MEMBER" : "// ROG ELITE MEMBER & ADMIN"}
+          </span>
           <h1 style={{ fontSize: "24px", fontWeight: 900, margin: "8px 0 12px", textTransform: "uppercase" }}>Đăng nhập</h1>
+          {redirectTo.startsWith("/admin") && (
+            <div style={{ background: "rgba(255,0,54,0.1)", border: "1px solid rgba(255,0,54,0.45)", color: "#ff9bb0", padding: "10px 12px", borderRadius: "4px", fontSize: "12px", marginBottom: "16px", lineHeight: 1.5 }}>
+              Đăng nhập bằng tài khoản quản trị Admin hoặc tài khoản thành viên ROG Elite.
+            </div>
+          )}
           {redirectTo === "/vn/checkout" && (
             <div style={{ background: "rgba(255,0,54,0.1)", border: "1px solid rgba(255,0,54,0.45)", color: "#ff9bb0", padding: "10px 12px", borderRadius: "4px", fontSize: "12px", marginBottom: "16px", lineHeight: 1.5 }}>
               Vui lòng đăng nhập thành viên ROG Elite để tiếp tục thanh toán giỏ hàng & nhận thông báo duyệt đơn.

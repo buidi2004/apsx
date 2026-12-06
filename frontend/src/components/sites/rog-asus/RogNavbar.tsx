@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useRef, useEffect, useCallback } from "react";
 import "./RogNavbar.css";
 import RogSearchOverlay from "./universal/RogSearchOverlay";
 import {
   RogApi,
-  saveCustomerAuth,
   getCustomerUser,
   getCustomerToken,
   clearCustomerAuth,
@@ -15,6 +15,7 @@ import {
   type CustomerProfileDto,
   type OrderDto,
 } from "@/lib/api-client";
+import { unifiedLogin } from "@/lib/unified-auth";
 import { useCart } from "@/lib/cart";
 
 type NavItem = {
@@ -251,6 +252,7 @@ function formatNotifMessage(order: OrderDto): { title: string; color: string } {
 }
 
 export default function RogNavbar() {
+  const router = useRouter();
   const { count: cartCount, ready: cartReady } = useCart();
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -942,14 +944,20 @@ export default function RogNavbar() {
                   e.preventDefault();
                   setAuthStatus("Đang xác thực thông tin với máy chủ Backend...");
                   try {
-                    const data = await RogApi.customerLogin(
-                      authEmail.trim(),
-                      authPassword
-                    );
-                    saveCustomerAuth(data);
-                    setLoggedInUser(data.user);
-                    setAuthStatus(`✓ Đăng nhập thành công! Xin chào ${data.user.fullName || data.user.email}`);
-                    setTimeout(() => setUserModalOpen(false), 1200);
+                    const data = await unifiedLogin(authEmail.trim(), authPassword);
+                    if (data.accountType === "Admin" && data.adminUser) {
+                      setAuthStatus(`✓ Đăng nhập quản trị thành công! Đang chuyển sang /admin...`);
+                      setTimeout(() => {
+                        setUserModalOpen(false);
+                        router.push("/admin");
+                      }, 400);
+                      return;
+                    }
+                    if (data.customer) {
+                      setLoggedInUser(data.customer);
+                      setAuthStatus(`✓ Đăng nhập thành công! Xin chào ${data.customer.fullName || data.customer.email}`);
+                      setTimeout(() => setUserModalOpen(false), 1200);
+                    }
                   } catch (error) {
                     setAuthStatus(
                       error instanceof Error
@@ -968,14 +976,15 @@ export default function RogNavbar() {
 
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#aaa", marginBottom: "6px" }}>
-                    Email tài khoản ROG Elite
+                    Email hoặc Tên đăng nhập Admin
                   </label>
                   <input
-                    type="email"
+                    type="text"
                     required
+                    autoComplete="username"
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="email@example.com"
+                    placeholder="email@example.com hoặc admin"
                     style={{
                       width: "100%",
                       padding: "12px 14px",
@@ -988,7 +997,7 @@ export default function RogNavbar() {
                     }}
                   />
                   <span style={{ fontSize: "11px", color: "#666", marginTop: "4px", display: "block" }}>
-                    Dùng email đã đăng ký tại trang thành viên ROG Elite.
+                    Dùng email thành viên ROG Elite hoặc tài khoản quản trị (admin).
                   </span>
                 </div>
 

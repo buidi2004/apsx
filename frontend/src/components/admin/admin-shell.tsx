@@ -100,7 +100,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
     const token = getAdminToken();
     if (!token) {
-      router.replace("/admin/login");
+      router.replace("/vn/account/login?redirect=/admin");
       return;
     }
 
@@ -115,7 +115,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const handleLogout = React.useCallback(() => {
     clearAdminAuth();
-    router.replace("/admin/login");
+    router.replace("/vn/account/login");
   }, [router]);
 
   if (isLoginPage) {
