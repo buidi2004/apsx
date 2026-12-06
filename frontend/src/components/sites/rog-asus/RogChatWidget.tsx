@@ -205,6 +205,7 @@ export default function RogChatWidget({
   variant?: "search" | "greeting";
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [pillVisible, setPillVisible] = useState(true);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -220,6 +221,7 @@ export default function RogChatWidget({
   ]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const latestTurnRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -242,8 +244,23 @@ export default function RogChatWidget({
   }, []);
 
   useEffect(() => {
-    if (drawerOpen && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    const container = scrollRef.current;
+    if (!drawerOpen || !container) return;
+
+    const lastMsg = messages[messages.length - 1];
+    // Khi đang chờ AI hoặc vừa gửi câu hỏi của user -> cuộn xuống cuối để thấy trạng thái đang xử lý
+    if (sending || !lastMsg || lastMsg.role === "user") {
+      container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+      return;
+    }
+
+    // Khi AI vừa trả lời (và không phải welcome mặc định) -> cuộn tới ĐẦU câu trả lời của AI để đọc từ trên xuống!
+    if (messages.length > 1 && latestTurnRef.current) {
+      const targetTop = Math.max(
+        0,
+        latestTurnRef.current.offsetTop - container.offsetTop - 12
+      );
+      container.scrollTo({ top: targetTop, behavior: "smooth" });
     }
   }, [messages, sending, drawerOpen]);
 
@@ -319,7 +336,12 @@ export default function RogChatWidget({
   return (
     <div className="rog-chat">
       {drawerOpen && (
-        <div className="rog-chat-drawer" role="dialog" aria-label="Trợ lý công nghệ SENDINO Đồng Tháp">
+        <div
+          className={`rog-chat-drawer${expanded ? " rog-chat-drawer-expanded" : ""}`}
+          role="dialog"
+          aria-label="Trợ lý công nghệ SENDINO Đồng Tháp"
+          data-lenis-prevent
+        >
           <div className="rog-chat-header">
             <div className="rog-chat-header-title">
               <img
@@ -337,6 +359,14 @@ export default function RogChatWidget({
             <div className="rog-chat-header-actions">
               <button
                 type="button"
+                className="rog-chat-icon-btn rog-chat-expand-btn"
+                onClick={() => setExpanded((v) => !v)}
+                title={expanded ? "Thu nhỏ khung chat" : "Mở rộng khung chat để xem bảng dễ hơn"}
+              >
+                {expanded ? "Thu nhỏ" : "Mở rộng"}
+              </button>
+              <button
+                type="button"
                 className="rog-chat-icon-btn"
                 onClick={resetChat}
                 title="Tạo hội thoại mới"
@@ -347,8 +377,8 @@ export default function RogChatWidget({
                 type="button"
                 className="rog-chat-icon-btn"
                 onClick={() => setDrawerOpen(false)}
-                aria-label="Thu gọn"
-                title="Thu gọn"
+                aria-label="Đóng khung chat"
+                title="Đóng"
               >
                 ✕
               </button>
@@ -363,6 +393,7 @@ export default function RogChatWidget({
             {messages.map((m, msgIdx) => (
               <div
                 key={m.id}
+                ref={msgIdx === messages.length - 1 ? latestTurnRef : undefined}
                 className={`rog-chat-turn ${
                   m.role === "user" ? "rog-chat-turn-user" : "rog-chat-turn-model"
                 }`}
@@ -396,8 +427,15 @@ export default function RogChatWidget({
                         <div className="rog-chat-card-info">
                           <div className="rog-chat-card-name">{p.name}</div>
                           <div className="rog-chat-card-price-row">
-                            <span className="rog-chat-card-price">
-                              {formatVnd(p.price)}
+                            <span className="rog-chat-card-prices">
+                              <span className="rog-chat-card-price">
+                                {formatVnd(p.price)}
+                              </span>
+                              {p.oldPrice && p.price && p.oldPrice > p.price && (
+                                <span className="rog-chat-card-oldprice">
+                                  {formatVnd(p.oldPrice)}
+                                </span>
+                              )}
                             </span>
                             <span className="rog-chat-card-stock">
                               {p.stockStatus}
@@ -452,7 +490,12 @@ export default function RogChatWidget({
             {sending && (
               <div className="rog-chat-turn rog-chat-turn-model">
                 <div className="rog-chat-bubble rog-chat-bubble-model rog-chat-typing">
-                  Chuyên viên SENDINO đang kiểm tra kho &amp; cấu hình máy...
+                  <span>Chuyên viên SENDINO đang kiểm tra cấu hình</span>
+                  <span className="rog-chat-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
                 </div>
               </div>
             )}

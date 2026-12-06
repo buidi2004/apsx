@@ -89,18 +89,24 @@
 
 /* AI Chat Drawer */
 .rog-chat-drawer {
-  width: min(420px, calc(100vw - 24px));
-  height: min(600px, calc(100vh - 32px));
+  width: min(460px, calc(100vw - 24px));
+  height: min(640px, calc(100vh - 36px));
   background: #0d0d12;
   border: 1px solid #2b2b36;
   border-top: 2px solid #ff0036;
-  border-radius: 12px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
+  border-radius: 14px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.78);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   color: #f4f4f5;
   font-family: var(--rog-body-font);
+  transition: width 0.2s ease, height 0.2s ease;
+}
+
+.rog-chat-drawer-expanded {
+  width: min(680px, calc(100vw - 32px));
+  height: min(760px, calc(100vh - 32px));
 }
 
 .rog-chat-header {
@@ -165,10 +171,21 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #323244 transparent;
   padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+}
+
+.rog-chat-messages::-webkit-scrollbar {
+  width: 6px;
+}
+.rog-chat-messages::-webkit-scrollbar-thumb {
+  background: #323244;
+  border-radius: 999px;
 }
 
 .rog-chat-turn {
@@ -184,11 +201,11 @@
 }
 
 .rog-chat-bubble {
-  max-width: 92%;
-  padding: 10px 12px;
-  border-radius: 10px;
-  font-size: 13px;
-  line-height: 1.5;
+  max-width: 94%;
+  padding: 11px 13px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  line-height: 1.58;
   word-break: break-word;
 }
 
@@ -212,8 +229,41 @@
 }
 
 .rog-chat-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: #a1a1aa;
-  font-style: italic;
+  font-size: 12.5px;
+}
+
+.rog-chat-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.rog-chat-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ff4d6d;
+  display: inline-block;
+  animation: rogChatBounce 1.1s infinite ease-in-out;
+}
+.rog-chat-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.rog-chat-dots i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+@keyframes rogChatBounce {
+  0%, 80%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
 }
 
 /* Markdown inside chat */
@@ -328,10 +378,20 @@
   gap: 6px;
   margin-top: 2px;
 }
+.rog-chat-card-prices {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
 .rog-chat-card-price {
   font-size: 12px;
   font-weight: 800;
   color: #ff4d6d;
+}
+.rog-chat-card-oldprice {
+  font-size: 10.5px;
+  color: #71717a;
+  text-decoration: line-through;
 }
 .rog-chat-card-stock {
   font-size: 10.5px;
@@ -412,4 +472,19 @@
   background: #4b1d28;
   color: #a1a1aa;
   cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .rog-chat {
+    right: 10px;
+    bottom: 10px;
+  }
+  .rog-chat-drawer,
+  .rog-chat-drawer-expanded {
+    width: calc(100vw - 20px);
+    height: min(82dvh, calc(100dvh - 20px));
+  }
+  .rog-chat-expand-btn {
+    display: none;
+  }
 }
