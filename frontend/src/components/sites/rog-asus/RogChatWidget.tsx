@@ -210,13 +210,13 @@ export default function RogChatWidget({
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [greetingText, setGreetingText] = useState(
-    "Xin chào! Nhắn SENDINO AI tư vấn chọn máy & so sánh cấu hình nhé!"
+    "Xin chào! Nhắn AI SENDINO tư vấn chọn máy & so sánh cấu hình nhé!"
   );
   const [messages, setMessages] = useState<ChatTurn[]>([
     {
       id: "welcome",
       role: "model",
-      text: "Chào bạn! Mình là chuyên viên tư vấn công nghệ của **SENDINO Đồng Tháp**. Bạn đang tìm máy dùng cho việc gì *(Gaming, Đồ họa/AI, Học tập/Văn phòng, Quay chụp)* và tầm giá khoảng bao nhiêu để mình lọc chuẩn nhất giúp bạn nhé?",
+      text: "Chào bạn! Mình là **AI SENDINO** của **SENDINO Đồng Tháp**. Bạn đang tìm máy dùng cho việc gì *(Gaming, Đồ họa/AI, Học tập/Văn phòng, Quay chụp)* và tầm giá khoảng bao nhiêu để mình lọc chuẩn nhất giúp bạn nhé?",
     },
   ]);
 
@@ -339,20 +339,20 @@ export default function RogChatWidget({
         <div
           className={`rog-chat-drawer${expanded ? " rog-chat-drawer-expanded" : ""}`}
           role="dialog"
-          aria-label="Trợ lý công nghệ SENDINO Đồng Tháp"
+          aria-label="AI SENDINO - Trợ lý công nghệ SENDINO Đồng Tháp"
           data-lenis-prevent
         >
           <div className="rog-chat-header">
             <div className="rog-chat-header-title">
               <img
                 src="/sites/rog-asus/img/rog-omni-mascot.png"
-                alt="SENDINO AI"
+                alt="AI SENDINO"
                 className="rog-chat-header-avatar"
               />
               <div>
-                <div className="rog-chat-title-text">SENDINO AI · ĐỒNG THÁP</div>
+                <div className="rog-chat-title-text">AI SENDINO</div>
                 <div className="rog-chat-subtitle">
-                  Tư vấn công nghệ &amp; so sánh cấu hình
+                  Tư vấn công nghệ SENDINO Đồng Tháp
                 </div>
               </div>
             </div>
@@ -490,7 +490,7 @@ export default function RogChatWidget({
             {sending && (
               <div className="rog-chat-turn rog-chat-turn-model">
                 <div className="rog-chat-bubble rog-chat-bubble-model rog-chat-typing">
-                  <span>Chuyên viên SENDINO đang kiểm tra cấu hình</span>
+                  <span>AI SENDINO đang kiểm tra cấu hình</span>
                   <span className="rog-chat-dots" aria-hidden="true">
                     <i />
                     <i />
@@ -556,12 +556,12 @@ export default function RogChatWidget({
           <button
             type="button"
             className="rog-chat-avatar"
-            aria-label="Mở trợ lý công nghệ SENDINO Đồng Tháp"
+            aria-label="Mở AI SENDINO"
             onClick={openChatDrawer}
           >
             <img
               src="/sites/rog-asus/img/rog-omni-mascot.png"
-              alt="Trợ lý SENDINO Đồng Tháp"
+              alt="AI SENDINO"
               className="rog-chat-omni-img"
             />
           </button>
