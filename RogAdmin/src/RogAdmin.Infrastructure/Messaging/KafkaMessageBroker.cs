@@ -37,7 +37,8 @@ public sealed class KafkaMessageBroker : IMessageBroker, IDisposable
                 var pCfg = new ProducerConfig(config)
                 {
                     Acks = Acks.Leader,
-                    MessageTimeoutMs = 5000
+                    MessageTimeoutMs = 2500,
+                    SocketTimeoutMs = 2500
                 };
                 _producer = new ProducerBuilder<string, string>(pCfg).Build();
             }

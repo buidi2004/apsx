@@ -9,7 +9,7 @@ namespace RogAdmin.Infrastructure.Messaging;
 /// <summary>
 /// Redis Broker hỗ trợ cả Pub/Sub và Redis Streams (tương thích Upstash rediss:// và Redis local).
 /// </summary>
-public sealed class RedisMessageBroker : IMessageBroker, IAsyncDisposable
+public sealed class RedisMessageBroker : IMessageBroker, IAsyncDisposable, IDisposable
 {
     private readonly string _connectionString;
     private readonly BrokerTelemetry _telemetry;
@@ -33,6 +33,7 @@ public sealed class RedisMessageBroker : IMessageBroker, IAsyncDisposable
     {
         var raw = (cfg["MessageBroker:Redis:ConnectionString"]
             ?? cfg["REDIS_URL"]
+            ?? cfg["UPSTASH_REDIS_URL"]
             ?? "").Trim();
         if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
 
@@ -70,14 +71,15 @@ public sealed class RedisMessageBroker : IMessageBroker, IAsyncDisposable
 
     public async Task<IConnectionMultiplexer?> TryGetConnectionAsync(CancellationToken ct = default)
     {
-        if (_mux is { IsConnected: true }) return _mux;
+        if (string.IsNullOrWhiteSpace(_connectionString)) return null;
+        if (_mux is not null) return _mux;
         await _connLock.WaitAsync(ct);
         try
         {
-            if (_mux is { IsConnected: true }) return _mux;
+            if (_mux is not null) return _mux;
             var opts = ConfigurationOptions.Parse(_connectionString);
             opts.AbortOnConnectFail = false;
-            opts.ConnectTimeout = 5000;
+            opts.ConnectTimeout = 3000;
             _mux = await ConnectionMultiplexer.ConnectAsync(opts);
             return _mux;
         }
@@ -143,6 +145,12 @@ public sealed class RedisMessageBroker : IMessageBroker, IAsyncDisposable
         {
             await _mux.DisposeAsync();
         }
+        _connLock.Dispose();
+    }
+
+    public void Dispose()
+    {
+        _mux?.Dispose();
         _connLock.Dispose();
     }
 }

@@ -10,7 +10,7 @@ namespace RogAdmin.Infrastructure.Messaging;
 /// <summary>
 /// RabbitMQ Broker sử dụng AMQP 0-9-1 durable topic exchange "rogadmin.events".
 /// </summary>
-public sealed class RabbitMqMessageBroker : IMessageBroker, IAsyncDisposable
+public sealed class RabbitMqMessageBroker : IMessageBroker, IAsyncDisposable, IDisposable
 {
     public const string ExchangeName = "rogadmin.events";
 
@@ -31,21 +31,28 @@ public sealed class RabbitMqMessageBroker : IMessageBroker, IAsyncDisposable
         _logger = logger;
         _uri = (configuration["MessageBroker:RabbitMQ:Uri"]
             ?? configuration["RABBITMQ_URL"]
+            ?? configuration["CLOUDAMQP_URL"]
             ?? "").Trim();
     }
 
     public async Task<IConnection?> TryGetConnectionAsync(CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(_uri)) return null;
         if (_connection is { IsOpen: true }) return _connection;
         await _connLock.WaitAsync(ct);
         try
         {
             if (_connection is { IsOpen: true }) return _connection;
+            if (_connection is not null)
+            {
+                await _connection.DisposeAsync();
+                _connection = null;
+            }
             var factory = new ConnectionFactory
             {
                 Uri = new Uri(_uri),
                 AutomaticRecoveryEnabled = true,
-                RequestedConnectionTimeout = TimeSpan.FromSeconds(5)
+                RequestedConnectionTimeout = TimeSpan.FromSeconds(3)
             };
             _connection = await factory.CreateConnectionAsync(ct);
             return _connection;
@@ -120,6 +127,12 @@ public sealed class RabbitMqMessageBroker : IMessageBroker, IAsyncDisposable
         {
             await _connection.DisposeAsync();
         }
+        _connLock.Dispose();
+    }
+
+    public void Dispose()
+    {
+        _connection?.Dispose();
         _connLock.Dispose();
     }
 }

@@ -66,11 +66,17 @@ public sealed class BrokerConsumerHostedService(
 
     private async Task ConsumeRedisAsync(RedisMessageBroker redisBroker, CancellationToken ct)
     {
-        try
+        while (!ct.IsCancellationRequested)
         {
-            var mux = await redisBroker.TryGetConnectionAsync(ct);
-            if (mux is { IsConnected: true })
+            try
             {
+                var mux = await redisBroker.TryGetConnectionAsync(ct);
+                if (mux is null)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                    continue;
+                }
+
                 var sub = mux.GetSubscriber();
                 foreach (var topic in AllTopics)
                 {
@@ -82,39 +88,59 @@ public sealed class BrokerConsumerHostedService(
                 }
                 await Task.Delay(Timeout.Infinite, ct);
             }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "[Broker:RedisConsumer] Stopped with warning");
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "[Broker:RedisConsumer] Reconnecting in 5s after warning");
+                try { await Task.Delay(TimeSpan.FromSeconds(5), ct); } catch (OperationCanceledException) { break; }
+            }
         }
     }
 
     private async Task ConsumeRabbitMqAsync(RabbitMqMessageBroker rabbitBroker, CancellationToken ct)
     {
-        try
+        while (!ct.IsCancellationRequested)
         {
-            var conn = await rabbitBroker.TryGetConnectionAsync(ct);
-            if (conn is not { IsOpen: true }) return;
-
-            await using var channel = await conn.CreateChannelAsync(cancellationToken: ct);
-            await channel.ExchangeDeclareAsync(RabbitMqMessageBroker.ExchangeName, ExchangeType.Topic, durable: true, autoDelete: false, cancellationToken: ct);
-            await channel.QueueDeclareAsync("rogadmin.events.worker", durable: true, exclusive: false, autoDelete: false, cancellationToken: ct);
-            await channel.QueueBindAsync("rogadmin.events.worker", RabbitMqMessageBroker.ExchangeName, "rogadmin.#", cancellationToken: ct);
-
-            var consumer = new AsyncEventingBasicConsumer(channel);
-            consumer.ReceivedAsync += async (_, ea) =>
+            try
             {
-                HandleConsumedEvent(ea.RoutingKey, ea.BasicProperties.MessageId ?? "amqp");
-                await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: ct);
-            };
-            await channel.BasicConsumeAsync("rogadmin.events.worker", autoAck: false, consumer: consumer, cancellationToken: ct);
-            await Task.Delay(Timeout.Infinite, ct);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "[Broker:RabbitMqConsumer] Stopped with warning");
+                var conn = await rabbitBroker.TryGetConnectionAsync(ct);
+                if (conn is not { IsOpen: true })
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                    continue;
+                }
+
+                await using var channel = await conn.CreateChannelAsync(cancellationToken: ct);
+                await channel.ExchangeDeclareAsync(RabbitMqMessageBroker.ExchangeName, ExchangeType.Topic, durable: true, autoDelete: false, cancellationToken: ct);
+                await channel.QueueDeclareAsync("rogadmin.events.worker", durable: true, exclusive: false, autoDelete: false, cancellationToken: ct);
+                await channel.QueueBindAsync("rogadmin.events.worker", RabbitMqMessageBroker.ExchangeName, "rogadmin.#", cancellationToken: ct);
+                await channel.QueueBindAsync("rogadmin.events.worker", RabbitMqMessageBroker.ExchangeName, "system.#", cancellationToken: ct);
+
+                var consumer = new AsyncEventingBasicConsumer(channel);
+                consumer.ReceivedAsync += async (_, ea) =>
+                {
+                    HandleConsumedEvent(ea.RoutingKey, ea.BasicProperties.MessageId ?? "amqp");
+                    await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: ct);
+                };
+                await channel.BasicConsumeAsync("rogadmin.events.worker", autoAck: false, consumer: consumer, cancellationToken: ct);
+
+                while (!ct.IsCancellationRequested && conn.IsOpen && channel.IsOpen)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "[Broker:RabbitMqConsumer] Reconnecting in 5s after warning");
+                try { await Task.Delay(TimeSpan.FromSeconds(5), ct); } catch (OperationCanceledException) { break; }
+            }
         }
     }
 
@@ -150,7 +176,7 @@ public sealed class BrokerConsumerHostedService(
                 catch (ConsumeException ex)
                 {
                     logger.LogDebug("[Broker:KafkaConsumer] {Reason}", ex.Error.Reason);
-                    Thread.Sleep(2000);
+                    ct.WaitHandle.WaitOne(2000);
                 }
             }
         }
