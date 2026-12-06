@@ -345,7 +345,7 @@ export default function RogChatWidget({
           <div className="rog-chat-header">
             <div className="rog-chat-header-title">
               <img
-                src="/sites/rog-asus/img/rog-omni-mascot.png"
+                src="/sites/rog-asus/img/sendino-ai-icon.svg"
                 alt="AI SENDINO"
                 className="rog-chat-header-avatar"
               />
@@ -560,10 +560,11 @@ export default function RogChatWidget({
             onClick={openChatDrawer}
           >
             <img
-              src="/sites/rog-asus/img/rog-omni-mascot.png"
+              src="/sites/rog-asus/img/sendino-ai-icon.svg"
               alt="AI SENDINO"
               className="rog-chat-omni-img"
             />
+            <span className="rog-chat-online-dot" aria-hidden="true" />
           </button>
         </div>
       )}

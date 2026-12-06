@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#2b0a1c" />
+      <stop offset="65%" stop-color="#120812" />
+      <stop offset="100%" stop-color="#09090e" />
+    </radialGradient>
+    <linearGradient id="lotusPink" x1="20" y1="22" x2="108" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff4d94" />
+      <stop offset="55%" stop-color="#ff0048" />
+      <stop offset="100%" stop-color="#c90052" />
+    </linearGradient>
+    <linearGradient id="lotusCore" x1="64" y1="28" x2="64" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff8ec0" />
+      <stop offset="55%" stop-color="#ff0f62" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.92" />
+    </linearGradient>
+    <linearGradient id="waveGrad" x1="24" y1="86" x2="104" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff2a7a" />
+      <stop offset="100%" stop-color="#ff85b3" />
+    </linearGradient>
+  </defs>
+
+  <circle cx="64" cy="64" r="62" fill="url(#bgGlow)" />
+
+  <!-- Outer lotus petals -->
+  <path d="M22 72C26 57 38 49 52 58C45 69 34 74 22 72Z" fill="url(#lotusPink)" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" />
+  <path d="M106 72C102 57 90 49 76 58C83 69 94 74 106 72Z" fill="url(#lotusPink)" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" />
+
+  <!-- Mid lotus petals -->
+  <path d="M35 46C45 43 56 52 57 70C43 68 34 58 35 46Z" fill="url(#lotusPink)" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" />
+  <path d="M93 46C83 43 72 52 71 70C85 68 94 58 93 46Z" fill="url(#lotusPink)" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" />
+
+  <!-- Center crown petal -->
+  <path d="M64 26C77 41 79 62 64 78C49 62 51 41 64 26Z" fill="url(#lotusCore)" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round" />
+
+  <!-- Base stylized wave -->
+  <path d="M28 84C44 77 62 79 78 86C88 90 97 89 102 85C92 96 72 100 50 94C40 91 33 88 28 84Z" fill="url(#waveGrad)" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" />
+
+  <!-- AI Sparkle accent -->
+  <path d="M97 24L99.2 30.8L106 33L99.2 35.2L97 42L94.8 35.2L88 33L94.8 30.8Z" fill="#ffffff" />
+</svg>

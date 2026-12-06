@@ -61,30 +61,44 @@
 }
 
 .rog-chat-avatar {
+  position: relative;
   width: 58px;
   height: 58px;
   border-radius: 50%;
-  border: 2px solid rgba(230, 0, 18, 0.75);
-  background: #111;
-  box-shadow: 0 0 14px rgba(230, 0, 18, 0.45), 0 4px 12px rgba(0, 0, 0, 0.55);
+  border: 2px solid rgba(255, 0, 72, 0.85);
+  background: #09090e;
+  box-shadow: 0 0 18px rgba(255, 0, 72, 0.45), 0 6px 14px rgba(0, 0, 0, 0.6);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  overflow: hidden;
+  overflow: visible;
   flex-shrink: 0;
-  transition: transform 0.2s ease, border-color 0.2s ease;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .rog-chat-avatar:hover {
-  transform: scale(1.08);
-  border-color: #ff0055;
+  transform: scale(1.07);
+  border-color: #ff4d94;
+  box-shadow: 0 0 22px rgba(255, 77, 148, 0.6), 0 8px 18px rgba(0, 0, 0, 0.65);
 }
 .rog-chat-omni-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  display: block;
+  object-fit: contain;
   border-radius: 50%;
+}
+.rog-chat-online-dot {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #22c55e;
+  border: 2px solid #09090e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.8);
 }
 
 /* AI Chat Drawer */
@@ -126,11 +140,13 @@
 }
 
 .rog-chat-header-avatar {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  border: 1.5px solid #ff0036;
-  object-fit: cover;
+  border: 1.5px solid #ff0048;
+  background: #09090e;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .rog-chat-title-text {
