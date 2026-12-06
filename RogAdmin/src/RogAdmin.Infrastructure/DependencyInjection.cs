@@ -13,6 +13,7 @@ namespace RogAdmin.Infrastructure;
 
 public static class DependencyInjection
 {
+    private static readonly SqlitePragmaInterceptor SharedSqliteInterceptor = new();
     /// <summary>
     /// Đăng ký hạ tầng: DbContext (chọn provider SqlServer | Sqlite theo "Database:Provider"),
     /// repository, unit-of-work, security.
@@ -24,22 +25,46 @@ public static class DependencyInjection
 
         var resolvedDb = DatabaseConfigResolver.Resolve(configuration);
 
-        services.AddDbContext<RogAdminDbContext>(options =>
+        services.AddDbContextPool<RogAdminDbContext>(options =>
         {
             switch (resolvedDb.Provider)
             {
                 case DatabaseProviderKind.PostgreSql:
-                    options.UseNpgsql(resolvedDb.ConnectionString);
+                    options.UseNpgsql(
+                        resolvedDb.ConnectionString,
+                        npgsql => npgsql
+                            .EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null)
+                            .UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
                     break;
                 case DatabaseProviderKind.Sqlite:
-                    options.UseSqlite(resolvedDb.ConnectionString);
-                    options.AddInterceptors(new SqlitePragmaInterceptor());
+                    options.UseSqlite(
+                        resolvedDb.ConnectionString,
+                        sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+                    options.AddInterceptors(SharedSqliteInterceptor);
                     break;
                 default:
-                    options.UseSqlServer(resolvedDb.ConnectionString);
+                    options.UseSqlServer(
+                        resolvedDb.ConnectionString,
+                        sql => sql
+                            .EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null)
+                            .UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
                     break;
             }
-        });
+        }, poolSize: 128);
+
+        var redisCacheConn = RedisMessageBroker.ResolveRedisConnectionString(configuration);
+        if (!string.IsNullOrWhiteSpace(redisCacheConn))
+        {
+            services.AddStackExchangeRedisCache(options =>
+            {
+                options.Configuration = redisCacheConn;
+                options.InstanceName = "rogadmin:";
+            });
+        }
+        else
+        {
+            services.AddDistributedMemoryCache();
+        }
 
         services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
         services.AddScoped<IReviewRepository, ReviewRepository>();

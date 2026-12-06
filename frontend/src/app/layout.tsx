@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import "./rog-asus.css";
 import RogSmoothScrollProvider from "@/components/sites/rog-asus/RogSmoothScrollProvider";
+import RogProviders from "@/components/common/RogProviders";
 import { CartProvider } from "@/lib/cart";
 
 const geistSans = Geist({
@@ -33,9 +34,11 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} antialiased`}
     >
       <body className="antialiased">
-        <RogSmoothScrollProvider>
-          <CartProvider>{children}</CartProvider>
-        </RogSmoothScrollProvider>
+        <RogProviders>
+          <RogSmoothScrollProvider>
+            <CartProvider>{children}</CartProvider>
+          </RogSmoothScrollProvider>
+        </RogProviders>
       </body>
     </html>
   );

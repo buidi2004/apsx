@@ -1,20 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { RogApi } from "@/lib/api-client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import useSWR from "swr";
+import { RogApi, type HeroSlideDto } from "@/lib/api-client";
+import { mapHeroSlides, type HeroSlide } from "@/lib/home-mappers";
+import OptimizedImage from "@/components/common/OptimizedImage";
 import "./RogHeroCarousel.css";
-
-type HeroSlide = {
-  desktop: string;
-  mobile: string;
-  alt: string;
-  href: string;
-};
 
 const HERO_FALLBACK_IMG = "/sites/rog-asus/img/hero/strix-scar-18.webp";
 
-const SLIDES: HeroSlide[] = [
+export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
   {
     desktop: "/sites/rog-asus/img/hero/control-resonant.webp",
     mobile: "/sites/rog-asus/img/hero/control-resonant.webp",
@@ -53,52 +49,31 @@ const SLIDES: HeroSlide[] = [
   },
 ];
 
-function normalizeMediaSrc(raw?: string | null): string {
-  const s = (raw || "").trim();
-  if (!s) return "";
-  if (s.startsWith("http://") || s.startsWith("https://") || s.startsWith("/")) return s;
-  return `/${s}`;
-}
-
 const INTERVAL_MS = 5000;
 
-export default function RogHeroCarousel() {
-  const [slides, setSlides] = useState<HeroSlide[]>(SLIDES);
+export default function RogHeroCarousel({
+  initialSlides,
+}: {
+  initialSlides?: HeroSlide[];
+}) {
+  const seedSlides = initialSlides && initialSlides.length > 0 ? initialSlides : DEFAULT_HERO_SLIDES;
+  const { data: remoteSlides } = useSWR<HeroSlideDto[] | null>(
+    "public/hero-slides",
+    () => RogApi.getHeroSlides(),
+    { revalidateOnMount: true }
+  );
+
+  const slides = useMemo(() => {
+    const mapped = mapHeroSlides(remoteSlides);
+    return mapped.length > 0 ? mapped : seedSlides;
+  }, [remoteSlides, seedSlides]);
+
   const [active, setActive] = useState(0);
   const [playing, setPlaying] = useState(true);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  useEffect(() => {
-    RogApi.getHeroSlides()
-      .then((data) => {
-        if (Array.isArray(data)) {
-          const mapped = data
-            .map((d): HeroSlide | null => {
-              const desktopImg = normalizeMediaSrc(d.desktop || d.src || d.mobile);
-              const mobileImg = normalizeMediaSrc(d.mobile || d.desktop || d.src) || desktopImg;
-              if (!desktopImg) return null;
-              const rawHref = d.href && d.href !== "#" ? d.href.trim() : "/vn";
-              const cleanHref = rawHref.startsWith("https://rog.asus.com/vn/")
-                ? rawHref.replace("https://rog.asus.com", "").replace(/\/+$/, "") || "/vn"
-                : rawHref;
-              return {
-                desktop: desktopImg,
-                mobile: mobileImg,
-                alt: d.alt || "ROG ASUS Banner",
-                href: cleanHref,
-              };
-            })
-            .filter((item): item is HeroSlide => item !== null);
-          if (mapped.length > 0) {
-            setSlides(mapped);
-            setActive(0);
-          }
-        }
-      })
-      .catch(() => {});
-  }, []);
-
   const totalSlides = slides.length || 1;
+  const safeActive = active >= totalSlides ? 0 : active;
 
   const startTimer = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current);
@@ -128,37 +103,33 @@ export default function RogHeroCarousel() {
         return (
           <Link
             key={`${slide.desktop}-${i}`}
-            className={`rog-hero-slide${i === active ? " rog-hero-slide-active" : ""}`}
+            className={`rog-hero-slide${i === safeActive ? " rog-hero-slide-active" : ""}`}
             href={slide.href}
             target={isExternal ? "_blank" : undefined}
             rel={isExternal ? "noopener noreferrer" : undefined}
-            aria-hidden={i !== active}
-            tabIndex={i === active ? 0 : -1}
+            aria-hidden={i !== safeActive}
+            tabIndex={i === safeActive ? 0 : -1}
           >
-            <picture style={{ display: "block", width: "100%", height: "auto" }}>
-              <source media="(max-width: 768px)" srcSet={slide.mobile} />
-              <img
-                src={slide.desktop}
-                alt={slide.alt}
-                loading={i === 0 ? "eager" : "lazy"}
-                draggable={false}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  height: "auto",
-                  maxHeight: "82vh",
-                  objectFit: "contain",
-                  objectPosition: "center",
-                  background: "#000",
-                }}
-                onError={(e) => {
-                  const imgEl = e.currentTarget;
-                  if (imgEl.dataset.fallbackApplied === "1") return;
-                  imgEl.dataset.fallbackApplied = "1";
-                  imgEl.src = HERO_FALLBACK_IMG;
-                }}
-              />
-            </picture>
+            <OptimizedImage
+              src={slide.desktop}
+              fallbackSrc={HERO_FALLBACK_IMG}
+              alt={slide.alt}
+              width={1920}
+              height={800}
+              sizes="100vw"
+              priority={i === 0}
+              loading={i === 0 ? "eager" : "lazy"}
+              draggable={false}
+              style={{
+                display: "block",
+                width: "100%",
+                height: "auto",
+                maxHeight: "82vh",
+                objectFit: "contain",
+                objectPosition: "center",
+                background: "#000",
+              }}
+            />
           </Link>
         );
       })}
@@ -169,7 +140,7 @@ export default function RogHeroCarousel() {
             type="button"
             className="rog-hero-nav rog-hero-prev"
             aria-label="Banner trước"
-            onClick={() => goTo(active - 1)}
+            onClick={() => goTo(safeActive - 1)}
           >
             ‹
           </button>
@@ -177,7 +148,7 @@ export default function RogHeroCarousel() {
             type="button"
             className="rog-hero-nav rog-hero-next"
             aria-label="Banner tiếp theo"
-            onClick={() => goTo(active + 1)}
+            onClick={() => goTo(safeActive + 1)}
           >
             ›
           </button>
@@ -193,11 +164,10 @@ export default function RogHeroCarousel() {
             className="rog-hero-bar"
             onClick={() => goTo(i)}
           >
-            {/* red progress fill — animates scaleX 0→1 on the active bar like the source */}
             <span
-              key={`${active === i}-${playing}`}
-              className={`rog-hero-fill${i === active ? " rog-hero-fill-active" : ""}${
-                i === active && !playing ? " rog-hero-fill-paused" : ""
+              key={`${safeActive === i}-${playing}`}
+              className={`rog-hero-fill${i === safeActive ? " rog-hero-fill-active" : ""}${
+                i === safeActive && !playing ? " rog-hero-fill-paused" : ""
               }`}
             />
           </button>

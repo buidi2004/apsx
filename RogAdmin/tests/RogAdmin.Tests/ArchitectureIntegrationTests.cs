@@ -229,6 +229,15 @@ public class ArchitectureIntegrationTests
         Assert.True(arch.Broker.PublishedCount >= 2);
         Assert.True(arch.Broker.ConsumedCount >= 2);
         Assert.Contains(arch.Broker.RecentEvents, e => e.Topic == BrokerTopics.ProductsUpdated);
+
+        var healthRes = await client.GetAsync("/health");
+        healthRes.EnsureSuccessStatusCode();
+        Assert.True(healthRes.Headers.TryGetValues("Server-Timing", out var timings));
+        Assert.Contains(timings!, t => t.StartsWith("app;dur="));
+
+        var streamRes = await client.PostAsJsonAsync("/api/public/chat/stream", new { message = "Tu van laptop" });
+        streamRes.EnsureSuccessStatusCode();
+        Assert.Equal("text/event-stream", streamRes.Content.Headers.ContentType?.MediaType);
     }
 
     [Fact]

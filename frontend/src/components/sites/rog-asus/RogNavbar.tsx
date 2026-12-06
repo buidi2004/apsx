@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -89,13 +90,13 @@ const MEGA_COLUMNS: { col: number; items: MegaItem[] }[] = [
 /* Brand Logo (Đồng Tháp DIVO) */
 function BrandWordmark() {
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
+    <Image
       src="/sites/rog-asus/img/dong-thap-divo-logo.png"
       alt="Đồng Tháp DIVO"
       className="rog-nav-logo-img"
       width={111}
       height={38}
+      priority
       style={{
         display: "block",
         height: "36px",

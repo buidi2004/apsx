@@ -229,6 +229,18 @@ if (builder.Configuration.GetValue("HttpsRedirection:Enabled", !runningInContain
 {
     app.UseHttpsRedirection();
 }
+app.Use(async (context, next) =>
+{
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    context.Response.OnStarting(() =>
+    {
+        sw.Stop();
+        var ms = sw.Elapsed.TotalMilliseconds.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+        context.Response.Headers.TryAdd("Server-Timing", $"app;dur={ms}");
+        return Task.CompletedTask;
+    });
+    await next();
+});
 app.UseResponseCompression();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseRateLimiter();
@@ -327,6 +339,22 @@ using (var scope = app.Services.CreateScope())
         else
         {
             app.Logger.LogInformation("PostgreSQL schema public already initialized.");
+        }
+
+        // Tạo index tối ưu tìm kiếm & truy vấn catalog (pg_trgm + composite index, idempotent)
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE EXTENSION IF NOT EXISTS pg_trgm;
+                CREATE INDEX IF NOT EXISTS "IX_Products_CatalogSort" ON "Products" ("IsActive", "IsHot" DESC, "IsFeatured" DESC, "Name");
+                CREATE INDEX IF NOT EXISTS "IX_Products_Name_Trgm" ON "Products" USING gin (lower("Name") gin_trgm_ops);
+                CREATE INDEX IF NOT EXISTS "IX_Products_CategoryLower" ON "Products" (lower("CategorySlug"));
+                CREATE INDEX IF NOT EXISTS "IX_ProductSpecs_ProductOrder" ON "ProductSpecs" ("ProductId", "OrderIndex");
+                """);
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogDebug(ex, "Bỏ qua khởi tạo index mở rộng pg_trgm trên PostgreSQL.");
         }
     }
     else if (resolvedDb.Provider == DatabaseProviderKind.Sqlite)

@@ -1,6 +1,8 @@
 import Home from "../page";
 import type { Metadata } from "next";
 
+export const revalidate = 60;
+
 export const metadata: Metadata = {
   title: "ROG - Republic of Gamers｜Việt Nam | Dành cho những ai dám",
   description:

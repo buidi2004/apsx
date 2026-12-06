@@ -143,6 +143,78 @@ public partial class ChatRagService(
             model);
     }
 
+    public async Task<RagChatResponse> StreamAskAsync(
+        RagChatRequest request,
+        Func<string, Task> onChunk,
+        CancellationToken ct = default)
+    {
+        var rawMessage = (request.Message ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(rawMessage))
+        {
+            throw AppException.BadRequest("Vui lòng nhập nội dung câu hỏi.");
+        }
+
+        var apiKey = (configuration["Gemini:ApiKey"]
+            ?? configuration["GEMINI_API_KEY"]
+            ?? "").Trim();
+
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new AppException(
+                "Chatbot AI chưa cấu hình GEMINI_API_KEY trên máy chủ. Hãy thêm biến môi trường GEMINI_API_KEY trên Render.",
+                503);
+        }
+
+        var model = (configuration["Gemini:Model"]
+            ?? configuration["GEMINI_MODEL"]
+            ?? "gemini-2.5-flash").Trim();
+        if (string.IsNullOrWhiteSpace(model))
+        {
+            model = "gemini-2.5-flash";
+        }
+
+        var snapshot = await GetOrBuildSnapshotAsync(ct);
+        var intent = ParseQueryIntent(rawMessage, request.History);
+        var selectedProducts = RetrieveProducts(snapshot, intent, maxResults: 12, out var hasProductMatch);
+
+        var contextPrompt = BuildDatabaseContext(snapshot, intent, selectedProducts);
+        var isFirstTurn = request.History == null || request.History.Count == 0;
+
+        var rawReply = await StreamGeminiAsync(apiKey, model, rawMessage, request.History, contextPrompt, isFirstTurn, onChunk, ct);
+        var (cleanReply, suggestedReplies) = ExtractQuickReplies(rawReply, intent, selectedProducts);
+
+        cleanReply = SanitizeOutputProse(cleanReply, isBrandStoreReplacement: false);
+        suggestedReplies = suggestedReplies
+            .Select(s => SanitizeOutputProse(s, isBrandStoreReplacement: false))
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToList();
+
+        var matchedDtos = hasProductMatch
+            ? selectedProducts
+                .Take(6)
+                .Select(p => new RagMatchedProductDto(
+                    p.Slug,
+                    SanitizeForContext(p.Name, storeMode: false),
+                    p.CategorySlug,
+                    p.Price,
+                    p.OldPrice,
+                    SanitizeForContextNullable(p.DiscountLabel, storeMode: false),
+                    p.StockStatusLabel,
+                    p.StockQuantity,
+                    p.ThumbnailUrl,
+                    p.Path,
+                    p.HighlightSpecs.Select(h => SanitizeForContext(h, storeMode: false)).ToList()))
+                .ToList()
+            : new List<RagMatchedProductDto>();
+
+        return new RagChatResponse(
+            cleanReply,
+            matchedDtos,
+            suggestedReplies,
+            snapshot.Products.Count,
+            model);
+    }
+
     private async Task<CatalogSnapshot> GetOrBuildSnapshotAsync(CancellationToken ct)
     {
         if (cache.TryGetValue(SnapshotCacheKey, out CatalogSnapshot? cached) && cached is not null)
@@ -152,6 +224,7 @@ public partial class ChatRagService(
 
         var rawProducts = await db.Products
             .AsNoTracking()
+            .AsSplitQuery()
             .Where(p => p.IsActive)
             .Include(p => p.Price)
             .Include(p => p.Specs)
@@ -969,14 +1042,11 @@ public partial class ChatRagService(
         return sb.ToString();
     }
 
-    private async Task<string> CallGeminiAsync(
-        string apiKey,
-        string model,
+    private static object BuildGeminiPayload(
         string userMessage,
         List<ChatHistoryMessageDto>? history,
         string databaseContext,
-        bool isFirstTurn,
-        CancellationToken ct)
+        bool isFirstTurn)
     {
         var turnRule = isFirstTurn
             ? "- Đây là lượt chat đầu tiên: mở đầu bằng 1 câu chào tự nhiên, giới thiệu tên bạn là **AI SENDINO** (trợ lý của **SENDINO Đồng Tháp**)."
@@ -1026,7 +1096,7 @@ public partial class ChatRagService(
             }
         });
 
-        var payload = new
+        return new
         {
             systemInstruction = new { parts = new[] { new { text = systemPrompt } } },
             contents,
@@ -1037,7 +1107,18 @@ public partial class ChatRagService(
                 thinkingConfig = new { thinkingBudget = 0 }
             }
         };
+    }
 
+    private async Task<string> CallGeminiAsync(
+        string apiKey,
+        string model,
+        string userMessage,
+        List<ChatHistoryMessageDto>? history,
+        string databaseContext,
+        bool isFirstTurn,
+        CancellationToken ct)
+    {
+        var payload = BuildGeminiPayload(userMessage, history, databaseContext, isFirstTurn);
         var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent?key={Uri.EscapeDataString(apiKey)}";
 
         using var resp = await GeminiHttp.PostAsJsonAsync(endpoint, payload, ct);
@@ -1054,7 +1135,111 @@ public partial class ChatRagService(
         }
 
         using var doc = JsonDocument.Parse(rawJson);
-        if (doc.RootElement.TryGetProperty("candidates", out var cands)
+        var extracted = ExtractTextFromGeminiResponse(doc.RootElement);
+        if (!string.IsNullOrWhiteSpace(extracted))
+        {
+            return extracted;
+        }
+
+        return "Xin lỗi, mình chưa tổng hợp được câu trả lời cho câu hỏi này. Bạn hãy cho biết nhu cầu sử dụng (gaming, đồ họa, văn phòng...) và tầm giá nhé!";
+    }
+
+    private async Task<string> StreamGeminiAsync(
+        string apiKey,
+        string model,
+        string userMessage,
+        List<ChatHistoryMessageDto>? history,
+        string databaseContext,
+        bool isFirstTurn,
+        Func<string, Task> onChunk,
+        CancellationToken ct)
+    {
+        var payload = BuildGeminiPayload(userMessage, history, databaseContext, isFirstTurn);
+        var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:streamGenerateContent?alt=sse&key={Uri.EscapeDataString(apiKey)}";
+
+        using var reqMsg = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = JsonContent.Create(payload)
+        };
+
+        using var resp = await GeminiHttp.SendAsync(reqMsg, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var errBody = await resp.Content.ReadAsStringAsync(ct);
+            logger.LogWarning("Gemini SSE returned {Status}: {Body}", resp.StatusCode, errBody);
+            if ((int)resp.StatusCode == 429)
+            {
+                throw new AppException("Trợ lý AI đang nhận nhiều yêu cầu, vui lòng thử lại sau vài giây.", 429);
+            }
+            throw new AppException($"Không thể kết nối Google Gemini API ({(int)resp.StatusCode}).", 502);
+        }
+
+        await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+
+        var fullRaw = new StringBuilder();
+        var emittedLength = 0;
+
+        while (!reader.EndOfStream && !ct.IsCancellationRequested)
+        {
+            var line = await reader.ReadLineAsync(ct);
+            if (line is null) break;
+            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+
+            var dataJson = line[5..].Trim();
+            if (string.IsNullOrEmpty(dataJson) || dataJson == "[DONE]") continue;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(dataJson);
+                var partText = ExtractTextFromGeminiResponse(doc.RootElement);
+                if (string.IsNullOrEmpty(partText)) continue;
+
+                fullRaw.Append(partText);
+                var current = fullRaw.ToString();
+                var tagStart = current.IndexOf("<QUICK_REPLIES", StringComparison.OrdinalIgnoreCase);
+                var safeEnd = tagStart >= 0 ? tagStart : current.Length;
+
+                // Giữ lại tối đa 15 ký tự cuối nếu có '<' đang mở dở để không lộ tag <QUICK_REPLIES>
+                if (tagStart < 0 && current.Length > emittedLength)
+                {
+                    var tailCheckFrom = Math.Max(emittedLength, current.Length - 16);
+                    var openIdx = current.IndexOf('<', tailCheckFrom);
+                    if (openIdx >= 0 && "<QUICK_REPLIES>".StartsWith(current[openIdx..], StringComparison.OrdinalIgnoreCase))
+                    {
+                        safeEnd = openIdx;
+                    }
+                }
+
+                if (safeEnd > emittedLength)
+                {
+                    var visibleSlice = SanitizeOutputProse(current[..safeEnd], isBrandStoreReplacement: false);
+                    if (visibleSlice.Length > emittedLength)
+                    {
+                        var delta = visibleSlice[emittedLength..];
+                        emittedLength = visibleSlice.Length;
+                        if (!string.IsNullOrEmpty(delta))
+                        {
+                            await onChunk(delta);
+                        }
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Bỏ qua frame không hợp lệ
+            }
+        }
+
+        var finalRaw = fullRaw.ToString().Trim();
+        return string.IsNullOrWhiteSpace(finalRaw)
+            ? "Xin lỗi, mình chưa tổng hợp được câu trả lời cho câu hỏi này. Bạn hãy cho biết nhu cầu sử dụng (gaming, đồ họa, văn phòng...) và tầm giá nhé!"
+            : finalRaw;
+    }
+
+    private static string ExtractTextFromGeminiResponse(JsonElement root)
+    {
+        if (root.TryGetProperty("candidates", out var cands)
             && cands.ValueKind == JsonValueKind.Array
             && cands.GetArrayLength() > 0)
         {
@@ -1071,15 +1256,10 @@ public partial class ChatRagService(
                         textParts.Add(tEl.GetString() ?? "");
                     }
                 }
-                var combined = string.Join("", textParts).Trim();
-                if (!string.IsNullOrWhiteSpace(combined))
-                {
-                    return combined;
-                }
+                return string.Join("", textParts);
             }
         }
-
-        return "Xin lỗi, mình chưa tổng hợp được câu trả lời cho câu hỏi này. Bạn hãy cho biết nhu cầu sử dụng (gaming, đồ họa, văn phòng...) và tầm giá nhé!";
+        return string.Empty;
     }
 
     private static (string CleanReply, List<string> Suggestions) ExtractQuickReplies(

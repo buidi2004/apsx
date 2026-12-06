@@ -1,18 +1,14 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { RogApi } from "@/lib/api-client";
+import useSWR from "swr";
+import { RogApi, type ProductCategoryDto, type SiteConfigDto } from "@/lib/api-client";
+import { mapCategories, type RogProduct } from "@/lib/home-mappers";
+import OptimizedImage from "@/components/common/OptimizedImage";
 import "./RogProductCategories.css";
 
-type RogProduct = {
-  image: string;
-  label: string;
-  href: string;
-};
-
-const PRODUCTS: RogProduct[] = [
+export const DEFAULT_CATEGORY_PRODUCTS: RogProduct[] = [
   { image: "/sites/rog-asus/img/products/laptop-gaming.webp", label: "Laptop Gaming ASUS ROG", href: "/vn/laptops-group" },
   { image: "/sites/rog-asus/img/products/bo-mach-chu.webp", label: "Bo mạch chủ", href: "/vn/motherboards-group" },
   { image: "/sites/rog-asus/img/products/card-do-hoa.webp", label: "Card Đồ họa", href: "/vn/graphics-cards-group" },
@@ -40,42 +36,46 @@ const PRODUCTS: RogProduct[] = [
 const VISIBLE_COUNT = 5;
 const AUTO_INTERVAL_MS = 6000;
 
-export default function RogProductCategories() {
-  const [categories, setCategories] = useState<RogProduct[]>(PRODUCTS);
-  const [sectionTitle, setSectionTitle] = useState("KHÁM PHÁ SẢN PHẨM CỦA CHÚNG TÔI");
+export default function RogProductCategories({
+  initialCategories,
+  initialTitle,
+}: {
+  initialCategories?: RogProduct[];
+  initialTitle?: string;
+}) {
+  const seedCategories =
+    initialCategories && initialCategories.length > 0
+      ? initialCategories
+      : DEFAULT_CATEGORY_PRODUCTS;
+
+  const { data: siteConfig } = useSWR<SiteConfigDto | undefined>(
+    "public/site-config",
+    () => RogApi.getSiteConfig(),
+    { revalidateOnMount: true }
+  );
+
+  const { data: remoteCategories } = useSWR<ProductCategoryDto[] | null>(
+    "public/product-categories",
+    () => RogApi.getCategories(),
+    { revalidateOnMount: true }
+  );
+
+  const sectionTitle =
+    siteConfig?.homeProductsTitle?.trim() ||
+    initialTitle ||
+    "KHÁM PHÁ SẢN PHẨM CỦA CHÚNG TÔI";
+
+  const categories = useMemo(() => {
+    const mapped = mapCategories(remoteCategories);
+    return mapped.length > 0 ? mapped : seedCategories;
+  }, [remoteCategories, seedCategories]);
+
   const [page, setPage] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  useEffect(() => {
-    RogApi.getSiteConfig()
-      .then((cfg) => {
-        if (cfg?.homeProductsTitle?.trim()) setSectionTitle(cfg.homeProductsTitle);
-      })
-      .catch(() => {});
-    RogApi.getCategories()
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setCategories(
-            data.map((c) => {
-              const rawHref = c.href || "";
-              const cleanHref = rawHref
-                ? rawHref.replace(/^https?:\/\/rog\.asus\.com/, "").replace(/\/+$/, "")
-                : "/vn/laptops-group";
-              return {
-                image: c.image,
-                label: c.label,
-                href: cleanHref.startsWith("/") ? cleanHref : `/${cleanHref}`,
-              };
-            })
-          );
-          setPage(0);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
   const totalItems = categories.length;
   const pageCount = Math.ceil(totalItems / VISIBLE_COUNT) || 1;
+  const safePage = page >= pageCount ? 0 : page;
   const maxStartIndex = Math.max(0, totalItems - VISIBLE_COUNT);
 
   const startIndexForCurrentPage = (p: number) => {
@@ -101,8 +101,7 @@ export default function RogProductCategories() {
     startTimer();
   };
 
-  const startIndex = startIndexForCurrentPage(page);
-  // Each item occupies 20% of the track, so shifting by one item = 20%.
+  const startIndex = startIndexForCurrentPage(safePage);
   const trackStyle = {
     transform: `translateX(-${startIndex * (100 / VISIBLE_COUNT)}%)`,
   };
@@ -133,7 +132,7 @@ export default function RogProductCategories() {
           type="button"
           className="rog-carousel-arrow rog-carousel-arrow--prev"
           aria-label="Trang sản phẩm trước"
-          onClick={() => goTo(page - 1)}
+          onClick={() => goTo(safePage - 1)}
         >
           <svg width="15" height="28" viewBox="0 0 15 28" fill="none" aria-hidden="true">
             <path
@@ -151,13 +150,14 @@ export default function RogProductCategories() {
             {categories.map((product) => (
               <li key={product.label} className="rog-product-item">
                 <Link href={product.href}>
-                  <img
+                  <OptimizedImage
                     className="rog-product-img"
                     src={product.image}
+                    fallbackSrc="/sites/rog-asus/img/products/laptop-gaming.webp"
                     alt={product.label}
                     width={240}
                     height={175}
-                   
+                    sizes="240px"
                   />
                   <span className="rog-product-label">{product.label}</span>
                 </Link>
@@ -170,7 +170,7 @@ export default function RogProductCategories() {
           type="button"
           className="rog-carousel-arrow rog-carousel-arrow--next"
           aria-label="Trang sản phẩm tiếp theo"
-          onClick={() => goTo(page + 1)}
+          onClick={() => goTo(safePage + 1)}
         >
           <svg width="15" height="28" viewBox="0 0 15 28" fill="none" aria-hidden="true">
             <path
@@ -189,9 +189,9 @@ export default function RogProductCategories() {
           <button
             key={i}
             type="button"
-            className={`rog-carousel-dot${i === page ? " rog-carousel-dot--active" : ""}`}
+            className={`rog-carousel-dot${i === safePage ? " rog-carousel-dot--active" : ""}`}
             aria-label={`Trang sản phẩm ${i + 1}`}
-            aria-current={i === page}
+            aria-current={i === safePage}
             onClick={() => goTo(i)}
           />
         ))}

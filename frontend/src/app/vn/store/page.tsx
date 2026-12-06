@@ -1,8 +1,9 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import useSWR from "swr";
+import OptimizedImage from "@/components/common/OptimizedImage";
 import RogNavbar from "@/components/sites/rog-asus/RogNavbar";
 import RogPromoBar from "@/components/sites/rog-asus/RogPromoBar";
 import RogFooter from "@/components/sites/rog-asus/RogFooter";
@@ -294,89 +295,102 @@ function matchesStoreItem(item: StoreItem, p: ProductListItemDto): boolean {
 
 export default function StorePage() {
   const { addLine } = useCart();
-  const [items, setItems] = useState<StoreItem[]>(STORE_ITEMS);
   const [filterCat, setFilterCat] = useState<string>("all");
   const [cartNotice, setCartNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    // 1. Fetch live products from BE Catalog
-    RogApi.getProducts({ pageSize: 100 })
-      .then((res) => {
-        if (res && res.items && res.items.length > 0) {
-          setItems((prev) => {
-            const matchedPrevIndices = new Set<number>();
-            const merged: StoreItem[] = res.items.map((p) => {
-              const matchIdx = prev.findIndex(
-                (item, idx) => !matchedPrevIndices.has(idx) && matchesStoreItem(item, p)
-              );
+  const { data: liveCatalog } = useSWR(
+    "public/store-products-100",
+    () => RogApi.getProducts({ pageSize: 100 }),
+    { revalidateOnMount: true }
+  );
 
-              if (matchIdx !== -1) {
-                matchedPrevIndices.add(matchIdx);
-                const existing = prev[matchIdx];
-                return {
-                  ...existing,
-                  name: p.name || existing.name,
-                  price: p.price > 0 ? `${p.price.toLocaleString("vi-VN")} ₫` : existing.price,
-                  oldPrice: p.oldPrice && p.oldPrice > 0 ? `${p.oldPrice.toLocaleString("vi-VN")} ₫` : undefined,
-                  specs: p.tagline || p.modelCode || existing.specs,
-                  img: p.thumbnailUrl || existing.img,
-                  stock: isProductInStock(p.stockStatus),
-                };
-              }
+  const batchSlugs = useMemo(
+    () => STORE_ITEMS.map((i) => i.href.replace("/vn/", "")),
+    []
+  );
 
-              const { cat, catLabel } = mapCategory(p.categorySlug);
-              const cleanPath = (p.basePath || p.slug || "").replace(/^\/+/, "");
-              const href = cleanPath.startsWith("vn/") ? `/${cleanPath}` : `/vn/${cleanPath}`;
-              return {
-                id: p.slug,
-                name: p.name,
-                cat,
-                catLabel,
-                price: p.price > 0 ? `${p.price.toLocaleString("vi-VN")} ₫` : "Liên hệ",
-                oldPrice: p.oldPrice && p.oldPrice > 0 ? `${p.oldPrice.toLocaleString("vi-VN")} ₫` : undefined,
-                specs: p.tagline || p.modelCode || p.name,
-                img: p.thumbnailUrl || "/sites/rog-asus/img/hot/strix-scar-18.webp",
-                href,
-                stock: isProductInStock(p.stockStatus),
-              };
-            });
+  const { data: livePrices } = useSWR(
+    ["public/store-batch-pricing", batchSlugs.join(",")],
+    () => RogApi.getBatchPricing(batchSlugs),
+    { revalidateOnMount: true }
+  );
 
-            prev.forEach((item, idx) => {
-              if (!matchedPrevIndices.has(idx)) {
-                merged.push(item);
-              }
-            });
+  const items = useMemo<StoreItem[]>(() => {
+    let base: StoreItem[] = STORE_ITEMS;
 
-            return merged;
-          });
+    if (liveCatalog && liveCatalog.items && liveCatalog.items.length > 0) {
+      const matchedPrevIndices = new Set<number>();
+      const merged: StoreItem[] = liveCatalog.items.map((p) => {
+        const matchIdx = STORE_ITEMS.findIndex(
+          (item, idx) => !matchedPrevIndices.has(idx) && matchesStoreItem(item, p)
+        );
+
+        if (matchIdx !== -1) {
+          matchedPrevIndices.add(matchIdx);
+          const existing = STORE_ITEMS[matchIdx];
+          return {
+            ...existing,
+            name: p.name || existing.name,
+            price: p.price > 0 ? `${p.price.toLocaleString("vi-VN")} ₫` : existing.price,
+            oldPrice:
+              p.oldPrice && p.oldPrice > 0
+                ? `${p.oldPrice.toLocaleString("vi-VN")} ₫`
+                : undefined,
+            specs: p.tagline || p.modelCode || existing.specs,
+            img: p.thumbnailUrl || existing.img,
+            stock: isProductInStock(p.stockStatus),
+          };
         }
-      })
-      .catch(() => {
-        // fallback
+
+        const { cat, catLabel } = mapCategory(p.categorySlug);
+        const cleanPath = (p.basePath || p.slug || "").replace(/^\/+/, "");
+        const href = cleanPath.startsWith("vn/") ? `/${cleanPath}` : `/vn/${cleanPath}`;
+        return {
+          id: p.slug,
+          name: p.name,
+          cat,
+          catLabel,
+          price: p.price > 0 ? `${p.price.toLocaleString("vi-VN")} ₫` : "Liên hệ",
+          oldPrice:
+            p.oldPrice && p.oldPrice > 0
+              ? `${p.oldPrice.toLocaleString("vi-VN")} ₫`
+              : undefined,
+          specs: p.tagline || p.modelCode || p.name,
+          img: p.thumbnailUrl || "/sites/rog-asus/img/hot/strix-scar-18.webp",
+          href,
+          stock: isProductInStock(p.stockStatus),
+        };
       });
 
-    // 2. Fetch live batch pricing
-    const slugs = STORE_ITEMS.map((i) => i.href.replace("/vn/", ""));
-    RogApi.getBatchPricing(slugs).then((prices) => {
-      if (prices && prices.length > 0) {
-        setItems((prev) =>
-          prev.map((item) => {
-            const itemSlug = item.href.replace("/vn/", "");
-            const live = prices.find((p) => p.slug === itemSlug || itemSlug.endsWith(p.slug));
-            if (live && live.price > 0) {
-              return {
-                ...item,
-                price: live.formattedPrice,
-                oldPrice: live.formattedOldPrice || item.oldPrice,
-                stock: isProductInStock(live.stockStatus),
-              };
-            }
-            return item;
-          })
+      STORE_ITEMS.forEach((item, idx) => {
+        if (!matchedPrevIndices.has(idx)) {
+          merged.push(item);
+        }
+      });
+
+      base = merged;
+    }
+
+    if (livePrices && livePrices.length > 0) {
+      base = base.map((item) => {
+        const itemSlug = item.href.replace("/vn/", "");
+        const live = livePrices.find(
+          (p) => p.slug === itemSlug || itemSlug.endsWith(p.slug)
         );
-      }
-    });
-  }, []);
+        if (live && live.price > 0) {
+          return {
+            ...item,
+            price: live.formattedPrice,
+            oldPrice: live.formattedOldPrice || item.oldPrice,
+            stock: isProductInStock(live.stockStatus),
+          };
+        }
+        return item;
+      });
+    }
+
+    return base;
+  }, [liveCatalog, livePrices]);
 
   const filteredItems =
     filterCat === "all"
@@ -569,10 +583,20 @@ export default function StorePage() {
                     >
                       {item.catLabel}
                     </span>
-                    <img
+                    <OptimizedImage
                       src={item.img}
+                      fallbackSrc="/sites/rog-asus/img/hot/strix-scar-18.webp"
                       alt={item.name}
-                      style={{ maxHeight: "100%", maxWidth: "100%", objectFit: "contain" }}
+                      width={260}
+                      height={180}
+                      sizes="(max-width: 768px) 80vw, 260px"
+                      style={{
+                        maxHeight: "100%",
+                        maxWidth: "100%",
+                        width: "auto",
+                        height: "auto",
+                        objectFit: "contain",
+                      }}
                     />
                   </div>
 
