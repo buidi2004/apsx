@@ -17,29 +17,25 @@ public static class DependencyInjection
     /// </summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
+        AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
 
-        var provider = configuration["Database:Provider"] ?? "SqlServer";
-        var connectionString = provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase)
-            ? configuration.GetConnectionString("Sqlite")
-            : configuration.GetConnectionString("SqlServer");
-
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            throw new InvalidOperationException(
-                $"Thiếu connection string cho provider '{provider}'. Kiểm tra ConnectionStrings trong appsettings.json.");
-        }
+        var resolvedDb = DatabaseConfigResolver.Resolve(configuration);
 
         services.AddDbContext<RogAdminDbContext>(options =>
         {
-            if (provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
+            switch (resolvedDb.Provider)
             {
-                options.UseSqlite(connectionString);
-                options.AddInterceptors(new SqlitePragmaInterceptor());
-            }
-            else
-            {
-                options.UseSqlServer(connectionString);
+                case DatabaseProviderKind.PostgreSql:
+                    options.UseNpgsql(resolvedDb.ConnectionString);
+                    break;
+                case DatabaseProviderKind.Sqlite:
+                    options.UseSqlite(resolvedDb.ConnectionString);
+                    options.AddInterceptors(new SqlitePragmaInterceptor());
+                    break;
+                default:
+                    options.UseSqlServer(resolvedDb.ConnectionString);
+                    break;
             }
         });
 

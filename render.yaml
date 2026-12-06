@@ -11,6 +11,14 @@ services:
         value: Sqlite
       - key: ConnectionStrings__Sqlite
         value: Data Source=/app/data/rogadmin.db;Cache=Shared;Mode=ReadWriteCreate;Pooling=True;
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: media
       - key: Jwt__Key
         generateValue: true
       - key: SeedDefaultUsers

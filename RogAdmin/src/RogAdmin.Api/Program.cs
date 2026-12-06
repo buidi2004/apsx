@@ -18,6 +18,8 @@ using RogAdmin.Application.Options;
 using RogAdmin.Infrastructure;
 using RogAdmin.Infrastructure.Persistence;
 
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
 var builder = WebApplication.CreateBuilder(args);
 
 // ---------- Tầng Application + Infrastructure (Clean Architecture 4 tầng) ----------
@@ -276,15 +278,20 @@ app.MapGet("/api/health", async (RogAdminDbContext db) =>
     }
 });
 
-// ---------- Khởi tạo DB: migrate (SQL Server) hoặc tạo schema (Sqlite dev) + seed ----------
+// ---------- Khởi tạo DB: EnsureCreated (PostgreSQL/Sqlite) hoặc Migrate (SQL Server) + seed ----------
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<RogAdminDbContext>();
-    var provider = app.Configuration["Database:Provider"] ?? "SqlServer";
-    if (provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
+    var resolvedDb = DatabaseConfigResolver.Resolve(app.Configuration);
+    var provider = resolvedDb.Provider.ToString();
+    if (resolvedDb.Provider == DatabaseProviderKind.PostgreSql)
     {
-        var rawConn = app.Configuration.GetConnectionString("Sqlite") ?? "";
-        var csb = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = rawConn };
+        var created = await db.Database.EnsureCreatedAsync();
+        app.Logger.LogInformation("PostgreSQL EnsureCreatedAsync: {Created}", created);
+    }
+    else if (resolvedDb.Provider == DatabaseProviderKind.Sqlite)
+    {
+        var csb = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = resolvedDb.ConnectionString };
         if (csb.TryGetValue("Data Source", out var dsObj) && dsObj is string ds
             && !string.IsNullOrWhiteSpace(ds)
             && !ds.Equals(":memory:", StringComparison.OrdinalIgnoreCase))

@@ -1,3 +1,7 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,11 +15,68 @@ public class UploadMediaRequest
 [ApiController]
 [Route("api/admin/media")]
 [Authorize(Roles = "Admin,Editor")]
-public class MediaController(IWebHostEnvironment env) : ControllerBase
+public partial class MediaController(
+    IWebHostEnvironment env,
+    IConfiguration configuration,
+    ILogger<MediaController> logger) : ControllerBase
 {
+    private static readonly HttpClient StorageHttp = new()
+    {
+        Timeout = TimeSpan.FromSeconds(30)
+    };
+
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"
+    };
+
+    [GeneratedRegex(@"postgres(?:ql)?://postgres\.([a-z0-9]+):", RegexOptions.IgnoreCase)]
+    private static partial Regex SupabasePoolerUserRegex();
+
+    private (bool Enabled, string Url, string ServiceKey, string Bucket) GetSupabaseStorageConfig()
+    {
+        var serviceKey = (configuration["Supabase:ServiceKey"]
+            ?? configuration["SUPABASE_SERVICE_KEY"]
+            ?? "").Trim();
+
+        var url = (configuration["Supabase:Url"]
+            ?? configuration["SUPABASE_URL"]
+            ?? "").Trim().TrimEnd('/');
+
+        // Nếu chỉ cấu hình DATABASE_URL của Supabase Pooler (postgres.<ref>) + SUPABASE_SERVICE_KEY thì tự suy ra Project URL
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            var dbUrl = configuration["DATABASE_URL"]
+                ?? configuration.GetConnectionString("Postgres")
+                ?? configuration.GetConnectionString("PostgreSql")
+                ?? "";
+            var match = SupabasePoolerUserRegex().Match(dbUrl);
+            if (match.Success)
+            {
+                url = $"https://{match.Groups[1].Value}.supabase.co";
+            }
+        }
+
+        var bucket = (configuration["Supabase:Bucket"]
+            ?? configuration["SUPABASE_BUCKET"]
+            ?? "media").Trim();
+        if (string.IsNullOrWhiteSpace(bucket))
+        {
+            bucket = "media";
+        }
+
+        var enabled = !string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(serviceKey);
+        return (enabled, url, serviceKey, bucket);
+    }
+
+    private static string GetMimeType(string ext) => ext switch
+    {
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".png" => "image/png",
+        ".webp" => "image/webp",
+        ".gif" => "image/gif",
+        ".avif" => "image/avif",
+        _ => "application/octet-stream"
     };
 
     /// <summary>Kiểm tra header tệp có đúng là ảnh raster tương ứng đuôi mở rộng.</summary>
@@ -63,15 +124,50 @@ public class MediaController(IWebHostEnvironment env) : ControllerBase
                 return BadRequest(new { message = "Nội dung tệp không khớp với định dạng ảnh." });
         }
 
+        var fileName = $"{DateTime.UtcNow:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..8]}{ext}";
+        var sb = GetSupabaseStorageConfig();
+
+        if (sb.Enabled)
+        {
+            var uploadEndpoint = $"{sb.Url}/storage/v1/object/{Uri.EscapeDataString(sb.Bucket)}/{Uri.EscapeDataString(fileName)}";
+            await using var stream = file.OpenReadStream();
+            using var content = new StreamContent(stream);
+            content.Headers.ContentType = new MediaTypeHeaderValue(GetMimeType(ext));
+
+            using var msg = new HttpRequestMessage(HttpMethod.Post, uploadEndpoint) { Content = content };
+            msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sb.ServiceKey);
+            msg.Headers.Add("apikey", sb.ServiceKey);
+            msg.Headers.Add("x-upsert", "true");
+
+            using var resp = await StorageHttp.SendAsync(msg, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errBody = await resp.Content.ReadAsStringAsync(ct);
+                logger.LogError("Supabase Storage upload failed ({Status}): {Body}", resp.StatusCode, errBody);
+                return StatusCode(502, new
+                {
+                    message = $"Upload ảnh lên Supabase Storage thất bại ({(int)resp.StatusCode}). Kiểm tra bucket '{sb.Bucket}' và SUPABASE_SERVICE_KEY."
+                });
+            }
+
+            var publicUrl = $"{sb.Url}/storage/v1/object/public/{Uri.EscapeDataString(sb.Bucket)}/{Uri.EscapeDataString(fileName)}";
+            return Ok(new
+            {
+                url = publicUrl,
+                fileName,
+                originalName = file.FileName,
+                size = file.Length,
+                message = "Tải ảnh lên Supabase Storage thành công"
+            });
+        }
+
         var uploadsFolder = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "uploads");
         if (!Directory.Exists(uploadsFolder))
         {
             Directory.CreateDirectory(uploadsFolder);
         }
 
-        var fileName = $"{DateTime.UtcNow:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..8]}{ext}";
         var filePath = Path.Combine(uploadsFolder, fileName);
-
         await using (var stream = new FileStream(filePath, FileMode.Create))
         {
             await file.CopyToAsync(stream, ct);
@@ -90,8 +186,81 @@ public class MediaController(IWebHostEnvironment env) : ControllerBase
 
     /// <summary>Danh sách tệp hình ảnh đã tải lên.</summary>
     [HttpGet]
-    public IActionResult GetUploadedMedia()
+    public async Task<IActionResult> GetUploadedMedia(CancellationToken ct = default)
     {
+        var sb = GetSupabaseStorageConfig();
+        if (sb.Enabled)
+        {
+            var listEndpoint = $"{sb.Url}/storage/v1/object/list/{Uri.EscapeDataString(sb.Bucket)}";
+            var payload = JsonSerializer.Serialize(new
+            {
+                prefix = "",
+                limit = 100,
+                offset = 0,
+                sortBy = new { column = "created_at", order = "desc" }
+            });
+
+            using var msg = new HttpRequestMessage(HttpMethod.Post, listEndpoint)
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            };
+            msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sb.ServiceKey);
+            msg.Headers.Add("apikey", sb.ServiceKey);
+
+            using var resp = await StorageHttp.SendAsync(msg, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errBody = await resp.Content.ReadAsStringAsync(ct);
+                logger.LogWarning("Supabase Storage list failed ({Status}): {Body}", resp.StatusCode, errBody);
+                return Ok(Array.Empty<object>());
+            }
+
+            var json = await resp.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(json);
+            var list = new List<object>();
+
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    var name = item.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(name) || name == ".emptyFolderPlaceholder")
+                        continue;
+
+                    var ext = Path.GetExtension(name);
+                    if (!AllowedExtensions.Contains(ext))
+                        continue;
+
+                    long size = 0;
+                    if (item.TryGetProperty("metadata", out var metaEl)
+                        && metaEl.ValueKind == JsonValueKind.Object
+                        && metaEl.TryGetProperty("size", out var sEl)
+                        && sEl.TryGetInt64(out var parsedSize))
+                    {
+                        size = parsedSize;
+                    }
+
+                    DateTime createdAt = DateTime.UtcNow;
+                    if (item.TryGetProperty("created_at", out var cEl)
+                        && cEl.ValueKind == JsonValueKind.String
+                        && DateTime.TryParse(cEl.GetString(), out var dt))
+                    {
+                        createdAt = dt;
+                    }
+
+                    list.Add(new
+                    {
+                        fileName = name,
+                        url = $"{sb.Url}/storage/v1/object/public/{Uri.EscapeDataString(sb.Bucket)}/{Uri.EscapeDataString(name)}",
+                        size,
+                        createdAt
+                    });
+                }
+            }
+
+            return Ok(list);
+        }
+
         var uploadsFolder = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "uploads");
         if (!Directory.Exists(uploadsFolder))
         {
@@ -118,9 +287,37 @@ public class MediaController(IWebHostEnvironment env) : ControllerBase
     /// <summary>Xóa tệp hình ảnh đã tải lên.</summary>
     [HttpDelete("{fileName}")]
     [Authorize(Roles = "Admin")]
-    public IActionResult DeleteMedia(string fileName)
+    public async Task<IActionResult> DeleteMedia(string fileName, CancellationToken ct = default)
     {
         var safeFileName = Path.GetFileName(fileName);
+        if (string.IsNullOrWhiteSpace(safeFileName))
+        {
+            return BadRequest(new { message = "Tên tệp không hợp lệ" });
+        }
+
+        var sb = GetSupabaseStorageConfig();
+        if (sb.Enabled)
+        {
+            var deleteEndpoint = $"{sb.Url}/storage/v1/object/{Uri.EscapeDataString(sb.Bucket)}/{Uri.EscapeDataString(safeFileName)}";
+            using var msg = new HttpRequestMessage(HttpMethod.Delete, deleteEndpoint);
+            msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sb.ServiceKey);
+            msg.Headers.Add("apikey", sb.ServiceKey);
+
+            using var resp = await StorageHttp.SendAsync(msg, ct);
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                return NotFound(new { message = $"Không tìm thấy tệp {safeFileName}" });
+            }
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errBody = await resp.Content.ReadAsStringAsync(ct);
+                logger.LogError("Supabase Storage delete failed ({Status}): {Body}", resp.StatusCode, errBody);
+                return StatusCode(502, new { message = $"Xóa ảnh trên Supabase Storage thất bại ({(int)resp.StatusCode})." });
+            }
+
+            return NoContent();
+        }
+
         var uploadsFolder = Path.Combine(env.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "uploads");
         var filePath = Path.Combine(uploadsFolder, safeFileName);
 
