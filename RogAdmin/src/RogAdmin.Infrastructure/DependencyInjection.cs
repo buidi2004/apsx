@@ -6,6 +6,7 @@ using RogAdmin.Application.Options;
 using RogAdmin.Infrastructure.Persistence;
 using RogAdmin.Infrastructure.Repositories;
 using RogAdmin.Infrastructure.Security;
+using RogAdmin.Infrastructure.Services;
 
 namespace RogAdmin.Infrastructure;
 
@@ -44,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
+        services.AddScoped<IChatRagService, ChatRagService>();
 
         return services;
     }

@@ -2,80 +2,504 @@
 
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import * as React from "react";
+import { useEffect, useRef, useState } from "react";
 import { RogApi } from "@/lib/api-client";
 import "./RogChatWidget.css";
+
+interface MatchedProduct {
+  slug: string;
+  name: string;
+  categorySlug: string;
+  price: number | null;
+  oldPrice: number | null;
+  discountLabel: string | null;
+  stockStatus: string;
+  stockQuantity: number;
+  thumbnailUrl: string;
+  basePath: string;
+  highlights: string[];
+}
+
+interface ChatTurn {
+  id: string;
+  role: "user" | "model";
+  text: string;
+  matchedProducts?: MatchedProduct[];
+  isError?: boolean;
+}
+
+const STARTER_PROMPTS = [
+  "Tư vấn laptop gaming tầm 30 triệu",
+  "So sánh ROG Strix SCAR 18 và Zephyrus G16",
+  "Điện thoại nào chip mạnh, pin trâu?",
+  "Có mã giảm giá & bảo hành ở TP.HCM không?",
+];
+
+function formatVnd(price: number | null): string {
+  if (price == null || price <= 0) return "Liên hệ";
+  return `${Math.round(price).toLocaleString("vi-VN")} ₫`;
+}
+
+function renderInline(text: string): React.ReactNode[] {
+  // Hỗ trợ [label](href), **bold**, và `code` an toàn (không dùng dangerouslySetInnerHTML)
+  const parts: React.ReactNode[] = [];
+  const tokenRe = /(\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|`[^`]+`)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    const raw = match[0];
+    if (raw.startsWith("[")) {
+      const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(raw);
+      if (m) {
+        const label = m[1];
+        const href = m[2];
+        if (href.startsWith("/")) {
+          parts.push(
+            <Link key={`lnk-${idx++}`} href={href} className="rog-chat-md-link">
+              {label}
+            </Link>
+          );
+        } else {
+          parts.push(
+            <a
+              key={`ext-${idx++}`}
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+              className="rog-chat-md-link"
+            >
+              {label}
+            </a>
+          );
+        }
+      } else {
+        parts.push(raw);
+      }
+    } else if (raw.startsWith("**")) {
+      parts.push(<strong key={`b-${idx++}`}>{raw.slice(2, -2)}</strong>);
+    } else if (raw.startsWith("`")) {
+      parts.push(
+        <code key={`c-${idx++}`} className="rog-chat-md-code">
+          {raw.slice(1, -1)}
+        </code>
+      );
+    }
+    lastIndex = match.index + raw.length;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+  return parts;
+}
+
+function ChatMarkdown({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/);
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i].trimEnd();
+
+    // Bảng Markdown | a | b |
+    if (
+      line.trim().startsWith("|") &&
+      i + 1 < lines.length &&
+      /^\s*\|[\s:-]+\|/.test(lines[i + 1])
+    ) {
+      const parseRow = (r: string) =>
+        r
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+
+      const headers = parseRow(line);
+      i += 2; // bỏ dòng header + separator
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(parseRow(lines[i]));
+        i++;
+      }
+
+      blocks.push(
+        <div key={`tbl-${i}`} className="rog-chat-table-wrap">
+          <table className="rog-chat-table">
+            <thead>
+              <tr>
+                {headers.map((h, hi) => (
+                  <th key={hi}>{renderInline(h)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={ri}>
+                  {headers.map((_, ci) => (
+                    <td key={ci}>{renderInline(r[ci] ?? "")}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    // Danh sách bullet (* hoặc -)
+    if (/^\s*[-*•]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*•]\s+/, ""));
+        i++;
+      }
+      blocks.push(
+        <ul key={`ul-${i}`} className="rog-chat-md-list">
+          {items.map((it, li) => (
+            <li key={li}>{renderInline(it)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    // Heading (### ...)
+    if (/^#{1,4}\s+/.test(line)) {
+      blocks.push(
+        <div key={`h-${i}`} className="rog-chat-md-heading">
+          {renderInline(line.replace(/^#{1,4}\s+/, ""))}
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+
+    blocks.push(
+      <p key={`p-${i}`} className="rog-chat-md-p">
+        {renderInline(line)}
+      </p>
+    );
+    i++;
+  }
+
+  return <div className="rog-chat-md">{blocks}</div>;
+}
 
 export default function RogChatWidget({
   variant = "search",
 }: {
   variant?: "search" | "greeting";
 }) {
-  const router = useRouter();
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [pillVisible, setPillVisible] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [greetingText, setGreetingText] = useState("Xin chào! Bạn đang cần thông tin sản phẩm hoặc muốn so sánh sản phẩm?");
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [greetingText, setGreetingText] = useState(
+    "Xin chào! Hỏi ROG Omni AI tư vấn & so sánh cấu hình máy nhé!"
+  );
+  const [messages, setMessages] = useState<ChatTurn[]>([
+    {
+      id: "welcome",
+      role: "model",
+      text: "Chào bạn! Mình là **ROG Omni AI**, kết nối trực tiếp kho **649+ sản phẩm** từ hệ thống. Bạn cần tìm máy theo tầm giá, xem thông số hay **so sánh CPU / GPU** giữa các mẫu nào?",
+    },
+  ]);
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     RogApi.getSiteConfig()
       .then((cfg) => {
         const configRecord = cfg as Record<string, unknown> | undefined;
-        if (configRecord && typeof configRecord.chatGreeting === "string") {
+        if (
+          configRecord &&
+          typeof configRecord.chatGreeting === "string" &&
+          configRecord.chatGreeting.trim()
+        ) {
           setGreetingText(configRecord.chatGreeting);
         }
       })
       .catch(() => {});
   }, []);
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && searchQuery.trim()) {
-      router.push(`/vn/search?q=${encodeURIComponent(searchQuery.trim())}`);
+  useEffect(() => {
+    if (drawerOpen && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
+  }, [messages, sending, drawerOpen]);
+
+  const openChatDrawer = () => {
+    setDrawerOpen(true);
+    setPillVisible(false);
+    // Đánh thức Render backend trước trong lúc người dùng gõ câu hỏi
+    fetch("/api/be/health").catch(() => {});
+    setTimeout(() => inputRef.current?.focus(), 80);
+  };
+
+  const sendMessage = async (textOverride?: string) => {
+    const query = (textOverride ?? input).trim();
+    if (!query || sending) return;
+
+    const userMsg: ChatTurn = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      text: query,
+    };
+
+    const historyPayload = messages
+      .filter((m) => m.id !== "welcome" && !m.isError)
+      .slice(-8)
+      .map((m) => ({ role: m.role, text: m.text }));
+
+    setMessages((prev) => [...prev, userMsg]);
+    if (!textOverride) setInput("");
+    setSending(true);
+    if (!drawerOpen) setDrawerOpen(true);
+
+    try {
+      const res = await RogApi.ragChat(query, historyPayload);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `m-${Date.now()}`,
+          role: "model",
+          text: res.reply,
+          matchedProducts: res.matchedProducts ?? [],
+        },
+      ]);
+    } catch (err) {
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : "Không thể kết nối máy chủ AI lúc này. Vui lòng thử lại sau vài giây.";
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `e-${Date.now()}`,
+          role: "model",
+          text: errMsg,
+          isError: true,
+        },
+      ]);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const resetChat = () => {
+    setMessages([
+      {
+        id: "welcome",
+        role: "model",
+        text: "Cuộc trò chuyện đã được làm mới! Bạn muốn hỏi về laptop, điện thoại, card đồ họa hay so sánh cấu hình nào?",
+      },
+    ]);
   };
 
   return (
     <div className="rog-chat">
-      {pillVisible && (
-        <div className="rog-chat-pill">
-          {variant === "greeting" ? (
-            <Link href="/vn/compare" style={{ textDecoration: "none", color: "inherit" }}>
-              <span className="rog-chat-greeting" style={{ cursor: "pointer" }}>
-                {greetingText}
-              </span>
-            </Link>
-          ) : (
+      {drawerOpen && (
+        <div className="rog-chat-drawer" role="dialog" aria-label="Trợ lý ROG Omni AI">
+          <div className="rog-chat-header">
+            <div className="rog-chat-header-title">
+              <img
+                src="/sites/rog-asus/img/rog-omni-mascot.png"
+                alt="ROG Omni AI"
+                className="rog-chat-header-avatar"
+              />
+              <div>
+                <div className="rog-chat-title-text">ROG OMNI AI</div>
+                <div className="rog-chat-subtitle">
+                  Tư vấn &amp; so sánh cấu hình (DB thực tế)
+                </div>
+              </div>
+            </div>
+            <div className="rog-chat-header-actions">
+              <button
+                type="button"
+                className="rog-chat-icon-btn"
+                onClick={resetChat}
+                title="Tạo hội thoại mới"
+              >
+                Làm mới
+              </button>
+              <button
+                type="button"
+                className="rog-chat-icon-btn"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Thu gọn"
+                title="Thu gọn"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={scrollRef}
+            className="rog-chat-messages"
+            data-lenis-prevent
+          >
+            {messages.map((m) => (
+              <div
+                key={m.id}
+                className={`rog-chat-turn ${
+                  m.role === "user" ? "rog-chat-turn-user" : "rog-chat-turn-model"
+                }`}
+              >
+                <div
+                  className={`rog-chat-bubble ${
+                    m.role === "user"
+                      ? "rog-chat-bubble-user"
+                      : m.isError
+                      ? "rog-chat-bubble-error"
+                      : "rog-chat-bubble-model"
+                  }`}
+                >
+                  {m.role === "user" ? m.text : <ChatMarkdown text={m.text} />}
+                </div>
+
+                {m.matchedProducts && m.matchedProducts.length > 0 && (
+                  <div className="rog-chat-cards">
+                    {m.matchedProducts.slice(0, 4).map((p) => (
+                      <Link
+                        key={p.slug}
+                        href={p.basePath}
+                        className="rog-chat-card"
+                      >
+                        <img
+                          src={p.thumbnailUrl || "/sites/rog-asus/img/hero/gamescom.webp"}
+                          alt={p.name}
+                          className="rog-chat-card-img"
+                          loading="lazy"
+                        />
+                        <div className="rog-chat-card-info">
+                          <div className="rog-chat-card-name">{p.name}</div>
+                          <div className="rog-chat-card-price-row">
+                            <span className="rog-chat-card-price">
+                              {formatVnd(p.price)}
+                            </span>
+                            <span className="rog-chat-card-stock">
+                              {p.stockStatus}
+                            </span>
+                          </div>
+                          {p.highlights && p.highlights.length > 0 && (
+                            <div className="rog-chat-card-spec">
+                              {p.highlights[0]}
+                            </div>
+                          )}
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {messages.length === 1 && !sending && (
+              <div className="rog-chat-starters">
+                {STARTER_PROMPTS.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    className="rog-chat-starter-chip"
+                    onClick={() => sendMessage(q)}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {sending && (
+              <div className="rog-chat-turn rog-chat-turn-model">
+                <div className="rog-chat-bubble rog-chat-bubble-model rog-chat-typing">
+                  ROG Omni AI đang tra cứu dữ liệu &amp; cấu hình máy...
+                </div>
+              </div>
+            )}
+          </div>
+
+          <form
+            className="rog-chat-input-bar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendMessage();
+            }}
+          >
             <input
+              ref={inputRef}
               type="text"
-              placeholder="Bạn đang tìm kiếm gì? (Enter để tìm)"
-              aria-label="Tìm kiếm"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={handleKeyDown}
+              placeholder="Hỏi giá, cấu hình, so sánh CPU/GPU..."
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              disabled={sending}
+              maxLength={1500}
             />
+            <button
+              type="submit"
+              disabled={sending || !input.trim()}
+              className="rog-chat-send-btn"
+            >
+              Gửi
+            </button>
+          </form>
+        </div>
+      )}
+
+      {!drawerOpen && (
+        <div className="rog-chat-launcher-row">
+          {pillVisible && (
+            <div className="rog-chat-pill">
+              <button
+                type="button"
+                className="rog-chat-pill-trigger"
+                onClick={openChatDrawer}
+              >
+                <span className="rog-chat-greeting">
+                  {variant === "greeting"
+                    ? greetingText
+                    : "Hỏi AI tư vấn & so sánh cấu hình..."}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="rog-chat-close"
+                aria-label="Đóng"
+                onClick={() => setPillVisible(false)}
+              >
+                ✕
+              </button>
+            </div>
           )}
           <button
             type="button"
-            className="rog-chat-close"
-            aria-label="Đóng"
-            onClick={() => setPillVisible(false)}
+            className="rog-chat-avatar"
+            aria-label="Mở trợ lý ROG Omni AI"
+            onClick={openChatDrawer}
           >
-            ✕
+            <img
+              src="/sites/rog-asus/img/rog-omni-mascot.png"
+              alt="Trợ lý ROG Omni"
+              className="rog-chat-omni-img"
+            />
           </button>
         </div>
       )}
-      <button
-        type="button"
-        className="rog-chat-avatar"
-        aria-label="Trợ lý ROG Omni"
-        onClick={() => setPillVisible((v) => !v)}
-      >
-        <img
-          src="/sites/rog-asus/img/rog-omni-mascot.png"
-          alt="Trợ lý ROG Omni"
-          className="rog-chat-omni-img"
-        />
-      </button>
     </div>
   );
 }

@@ -1,10 +1,17 @@
-/* RogChatWidget — fixed assistant pill + mascot button */
+/* RogChatWidget — AI RAG drawer + floating mascot button */
 
 .rog-chat {
   position: fixed;
   right: 16px;
   bottom: 16px;
   z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.rog-chat-launcher-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -13,49 +20,53 @@
 .rog-chat-pill {
   display: flex;
   align-items: center;
-  background: #fff;
+  background: #14141b;
+  border: 1px solid rgba(255, 0, 54, 0.45);
   border-radius: 10px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  padding: 4px 6px 4px 14px;
-  width: 260px;
-  min-height: 40px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  padding: 4px 6px 4px 12px;
+  width: 268px;
+  min-height: 42px;
 }
-.rog-chat-pill input {
+
+.rog-chat-pill-trigger {
   flex: 1;
   border: none;
-  outline: none;
-  font-size: 14px;
-  color: #222;
   background: transparent;
+  padding: 2px 0;
+  text-align: left;
+  cursor: pointer;
+  color: #f4f4f5;
   font-family: var(--rog-body-font);
 }
-.rog-chat-pill input::placeholder {
-  color: #555;
-}
+
 .rog-chat-greeting {
-  flex: 1;
-  font-size: 13.5px;
-  color: #222;
+  display: block;
+  font-size: 13px;
+  color: #e4e4e7;
   line-height: 1.35;
-  padding: 2px 0;
 }
+
 .rog-chat-close {
   border: none;
   background: transparent;
-  color: #333;
+  color: #a1a1aa;
   font-size: 13px;
   cursor: pointer;
   padding: 6px 8px;
   line-height: 1;
+}
+.rog-chat-close:hover {
+  color: #fff;
 }
 
 .rog-chat-avatar {
   width: 58px;
   height: 58px;
   border-radius: 50%;
-  border: 2px solid rgba(230, 0, 18, 0.7);
+  border: 2px solid rgba(230, 0, 18, 0.75);
   background: #111;
-  box-shadow: 0 0 12px rgba(230, 0, 18, 0.4), 0 4px 10px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 14px rgba(230, 0, 18, 0.45), 0 4px 12px rgba(0, 0, 0, 0.55);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -74,4 +85,331 @@
   height: 100%;
   object-fit: cover;
   border-radius: 50%;
+}
+
+/* AI Chat Drawer */
+.rog-chat-drawer {
+  width: min(420px, calc(100vw - 24px));
+  height: min(600px, calc(100vh - 32px));
+  background: #0d0d12;
+  border: 1px solid #2b2b36;
+  border-top: 2px solid #ff0036;
+  border-radius: 12px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #f4f4f5;
+  font-family: var(--rog-body-font);
+}
+
+.rog-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  background: #14141c;
+  border-bottom: 1px solid #262630;
+  flex-shrink: 0;
+}
+
+.rog-chat-header-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rog-chat-header-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px solid #ff0036;
+  object-fit: cover;
+}
+
+.rog-chat-title-text {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: #fff;
+}
+
+.rog-chat-subtitle {
+  font-size: 11px;
+  color: #a1a1aa;
+}
+
+.rog-chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rog-chat-icon-btn {
+  border: 1px solid #2e2e3a;
+  background: #1b1b25;
+  color: #d4d4d8;
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rog-chat-icon-btn:hover {
+  background: #272734;
+  color: #fff;
+  border-color: #ff0036;
+}
+
+.rog-chat-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rog-chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rog-chat-turn-user {
+  align-items: flex-end;
+}
+.rog-chat-turn-model {
+  align-items: flex-start;
+}
+
+.rog-chat-bubble {
+  max-width: 92%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.rog-chat-bubble-user {
+  background: #ff0036;
+  color: #fff;
+  border-bottom-right-radius: 2px;
+}
+
+.rog-chat-bubble-model {
+  background: #171721;
+  border: 1px solid #2a2a36;
+  color: #e4e4e7;
+  border-bottom-left-radius: 2px;
+}
+
+.rog-chat-bubble-error {
+  background: #240910;
+  border: 1px solid #ff0036;
+  color: #fda4af;
+}
+
+.rog-chat-typing {
+  color: #a1a1aa;
+  font-style: italic;
+}
+
+/* Markdown inside chat */
+.rog-chat-md {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rog-chat-md-p {
+  margin: 0;
+}
+.rog-chat-md-heading {
+  font-weight: 800;
+  color: #fff;
+  font-size: 13.5px;
+  margin-top: 2px;
+}
+.rog-chat-md-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rog-chat-md-link {
+  color: #ff4d6d;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.rog-chat-md-link:hover {
+  color: #ff809b;
+}
+.rog-chat-md-code {
+  background: #252533;
+  color: #38bdf8;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.rog-chat-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 4px 0;
+}
+.rog-chat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  background: #111118;
+}
+.rog-chat-table th,
+.rog-chat-table td {
+  border: 1px solid #2c2c38;
+  padding: 5px 7px;
+  text-align: left;
+  vertical-align: top;
+}
+.rog-chat-table th {
+  background: #1e1e2a;
+  color: #fff;
+  font-weight: 700;
+}
+
+/* Product Cards inside AI reply */
+.rog-chat-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 94%;
+}
+.rog-chat-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  background: #12121a;
+  border: 1px solid #292935;
+  border-radius: 8px;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.rog-chat-card:hover {
+  border-color: #ff0036;
+  background: #191924;
+}
+.rog-chat-card-img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #1d1d26;
+  flex-shrink: 0;
+}
+.rog-chat-card-info {
+  min-width: 0;
+  flex: 1;
+}
+.rog-chat-card-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rog-chat-card-price-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+}
+.rog-chat-card-price {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ff4d6d;
+}
+.rog-chat-card-stock {
+  font-size: 10.5px;
+  color: #4ade80;
+}
+.rog-chat-card-spec {
+  font-size: 10.5px;
+  color: #a1a1aa;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Starter chips */
+.rog-chat-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.rog-chat-starter-chip {
+  background: #151520;
+  border: 1px solid #2e2e3d;
+  color: #d4d4d8;
+  border-radius: 16px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.rog-chat-starter-chip:hover {
+  border-color: #ff0036;
+  color: #fff;
+}
+
+/* Input Bar */
+.rog-chat-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #13131b;
+  border-top: 1px solid #262630;
+  flex-shrink: 0;
+}
+.rog-chat-input-bar input {
+  flex: 1;
+  min-width: 0;
+  background: #1b1b25;
+  border: 1px solid #30303e;
+  border-radius: 8px;
+  padding: 9px 11px;
+  color: #fff;
+  font-size: 13px;
+  outline: none;
+  font-family: var(--rog-body-font);
+}
+.rog-chat-input-bar input:focus {
+  border-color: #ff0036;
+}
+.rog-chat-input-bar input::placeholder {
+  color: #71717a;
+}
+.rog-chat-send-btn {
+  background: #ff0036;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.rog-chat-send-btn:disabled {
+  background: #4b1d28;
+  color: #a1a1aa;
+  cursor: not-allowed;
 }

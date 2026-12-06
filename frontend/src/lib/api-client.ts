@@ -1027,4 +1027,31 @@ export const RogApi = {
   async getWarrantyPolicies(options?: FetchOptions): Promise<unknown[] | null> {
     return safeFetch("/public/warranty-policies", options);
   },
+
+  /**
+   * Chatbot AI RAG tư vấn & so sánh sản phẩm từ DB thật
+   */
+  async ragChat(
+    message: string,
+    history: { role: "user" | "model"; text: string }[] = []
+  ): Promise<{
+    reply: string;
+    matchedProducts: {
+      slug: string;
+      name: string;
+      categorySlug: string;
+      price: number | null;
+      oldPrice: number | null;
+      discountLabel: string | null;
+      stockStatus: string;
+      stockQuantity: number;
+      thumbnailUrl: string;
+      basePath: string;
+      highlights: string[];
+    }[];
+    totalCatalogProducts: number;
+    model: string;
+  }> {
+    return postJson("/public/chat", { message, history });
+  },
 };
