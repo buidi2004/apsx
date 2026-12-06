@@ -31,10 +31,10 @@ interface ChatTurn {
 }
 
 const STARTER_PROMPTS = [
+  "Giới thiệu về SENDINO Đồng Tháp",
   "Tư vấn giúp mình chọn laptop phù hợp",
-  "Mình cần điện thoại tầm 15–20tr chụp đẹp, pin trâu",
-  "So sánh ROG Strix SCAR 18 và Zephyrus G16",
-  "Học CNTT / Làm AI & Render tầm 40tr chọn máy nào?",
+  "Điện thoại tầm 15–20tr chụp đẹp, pin trâu",
+  "So sánh Strix SCAR 18 và Zephyrus G16",
 ];
 
 function formatVnd(price: number | null): string {
@@ -209,13 +209,13 @@ export default function RogChatWidget({
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [greetingText, setGreetingText] = useState(
-    "Xin chào! Hỏi ROG Omni AI tư vấn & so sánh cấu hình máy nhé!"
+    "Xin chào! Nhắn SENDINO AI tư vấn chọn máy & so sánh cấu hình nhé!"
   );
   const [messages, setMessages] = useState<ChatTurn[]>([
     {
       id: "welcome",
       role: "model",
-      text: "Chào bạn! Mình là **ROG Omni AI**. Để tư vấn chuẩn nhất từ **649+ sản phẩm** thực tế, bạn cho mình biết: **bạn mua máy dùng cho việc gì** *(Gaming, Đồ họa/AI, Học tập/Văn phòng, Quay chụp)* và **tầm giá dự kiến** nhé!",
+      text: "Chào bạn! Mình là chuyên viên tư vấn công nghệ của **SENDINO Đồng Tháp**. Bạn đang tìm máy dùng cho việc gì *(Gaming, Đồ họa/AI, Học tập/Văn phòng, Quay chụp)* và tầm giá khoảng bao nhiêu để mình lọc chuẩn nhất giúp bạn nhé?",
     },
   ]);
 
@@ -231,7 +231,11 @@ export default function RogChatWidget({
           typeof configRecord.chatGreeting === "string" &&
           configRecord.chatGreeting.trim()
         ) {
-          setGreetingText(configRecord.chatGreeting);
+          const cleaned = configRecord.chatGreeting
+            .replace(/\b(ASUS\s+ROG|Republic\s+of\s+Gamers|ROG|ASUS|Azure)\b/gi, "SENDINO")
+            .replace(/\s{2,}/g, " ")
+            .trim();
+          if (cleaned) setGreetingText(cleaned);
         }
       })
       .catch(() => {});
@@ -315,18 +319,18 @@ export default function RogChatWidget({
   return (
     <div className="rog-chat">
       {drawerOpen && (
-        <div className="rog-chat-drawer" role="dialog" aria-label="Trợ lý ROG Omni AI">
+        <div className="rog-chat-drawer" role="dialog" aria-label="Trợ lý công nghệ SENDINO Đồng Tháp">
           <div className="rog-chat-header">
             <div className="rog-chat-header-title">
               <img
                 src="/sites/rog-asus/img/rog-omni-mascot.png"
-                alt="ROG Omni AI"
+                alt="SENDINO AI"
                 className="rog-chat-header-avatar"
               />
               <div>
-                <div className="rog-chat-title-text">ROG OMNI AI</div>
+                <div className="rog-chat-title-text">SENDINO AI · ĐỒNG THÁP</div>
                 <div className="rog-chat-subtitle">
-                  Tư vấn &amp; so sánh cấu hình (DB thực tế)
+                  Tư vấn công nghệ &amp; so sánh cấu hình
                 </div>
               </div>
             </div>
@@ -448,7 +452,7 @@ export default function RogChatWidget({
             {sending && (
               <div className="rog-chat-turn rog-chat-turn-model">
                 <div className="rog-chat-bubble rog-chat-bubble-model rog-chat-typing">
-                  ROG Omni AI đang tra cứu dữ liệu &amp; cấu hình máy...
+                  Chuyên viên SENDINO đang kiểm tra kho &amp; cấu hình máy...
                 </div>
               </div>
             )}
@@ -509,12 +513,12 @@ export default function RogChatWidget({
           <button
             type="button"
             className="rog-chat-avatar"
-            aria-label="Mở trợ lý ROG Omni AI"
+            aria-label="Mở trợ lý công nghệ SENDINO Đồng Tháp"
             onClick={openChatDrawer}
           >
             <img
               src="/sites/rog-asus/img/rog-omni-mascot.png"
-              alt="Trợ lý ROG Omni"
+              alt="Trợ lý SENDINO Đồng Tháp"
               className="rog-chat-omni-img"
             />
           </button>

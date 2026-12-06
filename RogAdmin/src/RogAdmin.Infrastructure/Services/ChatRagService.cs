@@ -66,6 +66,15 @@ public partial class ChatRagService(
     [GeneratedRegex(@"<QUICK_REPLIES>\s*(.*?)\s*</QUICK_REPLIES>", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
     private static partial Regex QuickRepliesTagRegex();
 
+    [GeneratedRegex(@"\b(?:ASUS\s+ROG|Republic\s+of\s+Gamers|ROG\s+Store\s+VN|ROG\s+Omni(?:\s+AI)?|ROG\s+Elite|ROG\s+Care)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex BrandPhraseRegex();
+
+    [GeneratedRegex(@"\b(?:ASUS|ROG|Azure)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex SingleForbiddenBrandRegex();
+
+    [GeneratedRegex(@"\[([^\]]+)\]\(([^)]+)\)")]
+    private static partial Regex MarkdownLinkRegex();
+
     public async Task<RagChatResponse> AskAsync(RagChatRequest request, CancellationToken ct = default)
     {
         var rawMessage = (request.Message ?? "").Trim();
@@ -98,24 +107,31 @@ public partial class ChatRagService(
         var selectedProducts = RetrieveProducts(snapshot, intent, maxResults: 12, out var hasProductMatch);
 
         var contextPrompt = BuildDatabaseContext(snapshot, intent, selectedProducts);
-        var rawReply = await CallGeminiAsync(apiKey, model, rawMessage, request.History, contextPrompt, ct);
+        var isFirstTurn = request.History == null || request.History.Count == 0;
+        var rawReply = await CallGeminiAsync(apiKey, model, rawMessage, request.History, contextPrompt, isFirstTurn, ct);
         var (cleanReply, suggestedReplies) = ExtractQuickReplies(rawReply, intent, selectedProducts);
+
+        cleanReply = SanitizeOutputProse(cleanReply, isBrandStoreReplacement: false);
+        suggestedReplies = suggestedReplies
+            .Select(s => SanitizeOutputProse(s, isBrandStoreReplacement: false))
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToList();
 
         var matchedDtos = hasProductMatch
             ? selectedProducts
                 .Take(6)
                 .Select(p => new RagMatchedProductDto(
                     p.Slug,
-                    p.Name,
+                    SanitizeForContext(p.Name, storeMode: false),
                     p.CategorySlug,
                     p.Price,
                     p.OldPrice,
-                    p.DiscountLabel,
+                    SanitizeForContextNullable(p.DiscountLabel, storeMode: false),
                     p.StockStatusLabel,
                     p.StockQuantity,
                     p.ThumbnailUrl,
                     p.Path,
-                    p.HighlightSpecs))
+                    p.HighlightSpecs.Select(h => SanitizeForContext(h, storeMode: false)).ToList()))
                 .ToList()
             : new List<RagMatchedProductDto>();
 
@@ -177,6 +193,8 @@ public partial class ChatRagService(
             .Where(s => s.Key == "CompanyName" || s.Key == "CompanyHotline" || s.Key == "CompanyEmail" || s.Key == "CompanyAddress")
             .ToDictionaryAsync(s => s.Key, s => s.Value, ct);
 
+        var (companyDoc, benchmarkDoc) = LoadKnowledgeDocuments();
+
         var indexedProducts = rawProducts
             .Select(BuildIndexedProduct)
             .ToList();
@@ -199,7 +217,9 @@ public partial class ChatRagService(
             warrantyPolicies,
             serviceCenters,
             dealers,
-            settings);
+            settings,
+            companyDoc,
+            benchmarkDoc);
 
         cache.Set(SnapshotCacheKey, snapshot, TimeSpan.FromSeconds(60));
         return snapshot;
@@ -350,6 +370,10 @@ public partial class ChatRagService(
         var preferPromo = folded.Contains("giam gia") || folded.Contains("khuyen mai") || folded.Contains("sale") || folded.Contains("voucher") || folded.Contains("ma giam");
         var wantsWarranty = folded.Contains("bao hanh") || folded.Contains("sua chua") || folded.Contains("trung tam");
         var wantsDealers = folded.Contains("dai ly") || folded.Contains("mua o dau") || folded.Contains("cua hang") || folded.Contains("showroom");
+        var wantsCompanyInfo = ContainsAny(folded, "sendino", "dong thap", "divo", "doanh nghiep", "cong ty", "gioi thieu", "linh vuc", "uy tin", "dich vu", "hau mai", "o dau", "dia chi");
+        var wantsHardwareBench = isComparison
+            || useCases.Count > 0
+            || ContainsAny(folded, "cpu", "gpu", "chip", "vga", "rtx", "core", "ryzen", "snapdragon", "dimensity", "apple a", "manh", "hieu nang", "antutu", "geekbench", "vram", "tgp", "pin", "render", "ai", "game");
 
         var clauses = SplitComparisonClauses(folded);
         var currentTokens = TokenizeMeaningful(folded);
@@ -365,6 +389,7 @@ public partial class ChatRagService(
             && currentTokens.Count <= 2
             && !wantsWarranty
             && !wantsDealers
+            && !wantsCompanyInfo
             && !preferPromo;
 
         return new QueryIntent(
@@ -381,6 +406,8 @@ public partial class ChatRagService(
             preferPromo,
             wantsWarranty,
             wantsDealers,
+            wantsCompanyInfo,
+            wantsHardwareBench,
             clauses,
             effectiveTokens);
     }
@@ -522,8 +549,8 @@ public partial class ChatRagService(
         var selected = new List<IndexedProduct>();
         var selectedIds = new HashSet<int>();
 
-        // 1. Nếu là câu hỏi thuần bảo hành / đại lý / mã giảm giá -> không đính kèm thẻ sản phẩm thừa
-        var onlyServiceQuery = (intent.WantWarranty || intent.WantDealers || intent.PreferPromo)
+        // 1. Nếu là câu hỏi thuần giới thiệu doanh nghiệp / bảo hành / đại lý / mã giảm giá -> không đính kèm thẻ sản phẩm thừa
+        var onlyServiceQuery = (intent.WantWarranty || intent.WantDealers || intent.PreferPromo || intent.WantCompanyInfo)
             && !intent.IsComparison
             && intent.CategoryHints.Count == 0
             && intent.UseCases.Count == 0
@@ -836,12 +863,24 @@ public partial class ChatRagService(
             sb.AppendLine("- Hay goi y ngan gon theo 2-3 muc ngan sach tu danh sach ben duoi VA hoi nguoc lai 2-3 cau ngan de chot dung nhu cau.");
         }
 
+        if (!string.IsNullOrWhiteSpace(snapshot.CompanyKnowledgeMd))
+        {
+            sb.AppendLine("\n[TAI_LIEU_DOANH_NGHIEP_SENDINO_DONG_THAP]");
+            sb.AppendLine(snapshot.CompanyKnowledgeMd);
+        }
+
+        if (intent.WantHardwareBench && !string.IsNullOrWhiteSpace(snapshot.HardwareBenchmarkMd))
+        {
+            sb.AppendLine("\n[TAI_LIEU_BENCHMARK_CPU_GPU_CHIP_THAM_KHAO]");
+            sb.AppendLine(snapshot.HardwareBenchmarkMd);
+        }
+
         if (snapshot.Settings.Count > 0)
         {
             sb.AppendLine("\n[THONG_TIN_CUA_HANG]");
             foreach (var kv in snapshot.Settings)
             {
-                sb.AppendLine($"- {kv.Key}: {kv.Value}");
+                sb.AppendLine($"- {kv.Key}: {SanitizeForContext(kv.Value, storeMode: true)}");
             }
         }
 
@@ -850,16 +889,16 @@ public partial class ChatRagService(
             sb.AppendLine("\n[SAN_PHAM_PHU_HOP_NHAT_TU_DB]");
             foreach (var p in selectedProducts)
             {
-                sb.AppendLine($"### {p.Name}");
+                sb.AppendLine($"### {SanitizeForContext(p.Name, storeMode: false)}");
                 sb.AppendLine($"- Path: {p.Path}");
-                sb.AppendLine($"- CategorySlug: {p.CategorySlug} | ModelCode: {p.ModelCode}");
+                sb.AppendLine($"- CategorySlug: {p.CategorySlug} | ModelCode: {SanitizeForContext(p.ModelCode, storeMode: false)}");
                 if (p.Price is > 0)
                 {
                     sb.Append($"- Gia ban: {FormatVnd(p.Price.Value)}");
                     if (p.OldPrice is > 0 && p.OldPrice > p.Price)
                         sb.Append($" | Gia cu: {FormatVnd(p.OldPrice.Value)}");
                     if (!string.IsNullOrWhiteSpace(p.DiscountLabel))
-                        sb.Append($" | Khuyen mai: {p.DiscountLabel}");
+                        sb.Append($" | Khuyen mai: {SanitizeForContext(p.DiscountLabel, storeMode: false)}");
                     sb.AppendLine();
                 }
                 else
@@ -868,13 +907,13 @@ public partial class ChatRagService(
                 }
                 sb.AppendLine($"- Tinh trang: {p.StockStatusLabel}");
                 if (!string.IsNullOrWhiteSpace(p.Tagline))
-                    sb.AppendLine($"- Mo ta ngan: {p.Tagline}");
+                    sb.AppendLine($"- Mo ta ngan: {SanitizeForContext(p.Tagline, storeMode: false)}");
                 if (p.Specs.Count > 0)
                 {
                     sb.AppendLine("- Thong so ky thuat (Specs tu DB):");
                     foreach (var spec in p.Specs.Take(22))
                     {
-                        sb.AppendLine($"  * {spec}");
+                        sb.AppendLine($"  * {SanitizeForContext(spec, storeMode: false)}");
                     }
                 }
                 else
@@ -893,7 +932,7 @@ public partial class ChatRagService(
                     ? $"{cp.DiscountValue:0.#}%"
                     : FormatVnd(cp.DiscountValue);
                 var maxCap = cp.MaxDiscountAmount is > 0 ? $" (toi da {FormatVnd(cp.MaxDiscountAmount.Value)})" : "";
-                sb.AppendLine($"- Code: {cp.Code} | {cp.Title} | Giam {disc}{maxCap} | Don toi thieu {FormatVnd(cp.MinOrderValue)} | Con {Math.Max(0, cp.UsageLimit - cp.UsedCount)} luot");
+                sb.AppendLine($"- Code: {cp.Code} | {SanitizeForContext(cp.Title, storeMode: true)} | Giam {disc}{maxCap} | Don toi thieu {FormatVnd(cp.MinOrderValue)} | Con {Math.Max(0, cp.UsageLimit - cp.UsedCount)} luot");
             }
         }
 
@@ -904,7 +943,7 @@ public partial class ChatRagService(
                 sb.AppendLine("\n[CHINH_SACH_BAO_HANH]");
                 foreach (var wp in snapshot.WarrantyPolicies)
                 {
-                    sb.AppendLine($"- {wp.Title}: {wp.Description}");
+                    sb.AppendLine($"- {SanitizeForContext(wp.Title, storeMode: true)}: {SanitizeForContext(wp.Description, storeMode: true)}");
                 }
             }
             if (snapshot.ServiceCenters.Count > 0)
@@ -912,7 +951,7 @@ public partial class ChatRagService(
                 sb.AppendLine("\n[TRUNG_TAM_BAO_HANH]");
                 foreach (var sc in snapshot.ServiceCenters)
                 {
-                    sb.AppendLine($"- {sc.Name} ({sc.City}): {sc.Address} | DT: {sc.Phone} | Gio: {sc.OperatingHours}");
+                    sb.AppendLine($"- {SanitizeForContext(sc.Name, storeMode: true)} ({sc.City}): {SanitizeForContext(sc.Address, storeMode: true)} | DT: {sc.Phone} | Gio: {sc.OperatingHours}");
                 }
             }
         }
@@ -922,7 +961,7 @@ public partial class ChatRagService(
             sb.AppendLine("\n[DAI_LY_CHINH_HANG]");
             foreach (var d in snapshot.Dealers)
             {
-                sb.AppendLine($"- {d.Name} | Khu vuc: {d.CityCoverage} | {d.StoreCount} cua hang | Hotline: {d.Hotline} | Web: {d.WebsiteUrl}");
+                sb.AppendLine($"- {SanitizeForContext(d.Name, storeMode: true)} | Khu vuc: {d.CityCoverage} | {d.StoreCount} cua hang | Hotline: {d.Hotline} | Web: {d.WebsiteUrl}");
             }
         }
 
@@ -936,27 +975,28 @@ public partial class ChatRagService(
         string userMessage,
         List<ChatHistoryMessageDto>? history,
         string databaseContext,
+        bool isFirstTurn,
         CancellationToken ct)
     {
-        const string systemPrompt = """
-            Bạn là **ROG Omni AI** — chuyên gia tư vấn phần cứng & bán hàng cao cấp của **ĐỒNG THÁP DIVO / ROG Store VN**.
+        var turnRule = isFirstTurn
+            ? "- Đây là lượt chat đầu tiên: mở đầu bằng 1 câu chào tự nhiên, gần gũi đúng chất chuyên viên **SENDINO Đồng Tháp**."
+            : "- Đây là cuộc hội thoại đang tiếp diễn: KHÔNG lặp lại câu chào giới thiệu bản thân/tên công ty máy móc; đi thẳng vào câu trả lời tự nhiên như người thật đang chat tiếp.";
 
-            NGUYÊN TẮC TƯ VẤN THÔNG MINH & SỐ LIỆU CHUẨN XÁC:
-            1. **Số liệu 100% chuẩn DB:** Mọi tổng số sản phẩm, giá bán, giá cũ, tồn kho, mã giảm giá, địa chỉ bảo hành và thông số kỹ thuật cụ thể của máy PHẢI lấy nguyên văn từ `<DATABASE_CONTEXT>`. TUYỆT ĐỐI không tự bịa giá, tên model, hay thông số không có trong context. Nếu sản phẩm chưa có bảng `Specs`, nói rõ hệ thống chưa cập nhật chi tiết mục đó.
-            2. **Hiểu nhu cầu sử dụng (Tư vấn có tâm, không rập khuôn):**
-               - **Nếu khách hỏi chung chung** (chưa rõ mua để làm gì, ngân sách bao nhiêu, có cần di chuyển nhiều không):
-                 1) Gợi ý nhanh 2–3 mẫu đại diện từ **tầm trung → cao cấp** có trong context kèm giá & điểm mạnh.
-                 2) **Chủ động hỏi ngược lại ngắn gọn 2–3 ý** để chốt chuẩn nhất: *(1) Mục đích chính (Gaming AAA/eSports, Đồ họa/AI/Code, Học tập/Văn phòng, hay Quay chụp/Pin trâu)? (2) Ngân sách dự kiến? (3) Ưu tiên mỏng nhẹ mang đi hay hiệu năng/màn lớn?*
-               - **Nếu khách đã nêu nhu cầu & ngân sách**:
-                 Chọn **2–3 máy hợp nhất** trong context, giải thích rõ **vì sao CPU, GPU, RAM, Màn hình, Pin của máy đó đáp ứng đúng công việc của khách** (ví dụ: cần nhiều VRAM & RTX cho Render/AI, cần màn OLED 100% DCI-P3 cho thiết kế, cần dòng Zephyrus/mỏng nhẹ pin trâu cho hay đi lại, hay chọn máy P/P cao nhất trong tầm tiền).
-            3. **So sánh chuyên sâu CPU / GPU / Cấu hình:**
-               - Khi so sánh 2+ mẫu, luôn dựng **bảng Markdown đối chiếu** (`Tiêu chí | Sản phẩm A | Sản phẩm B` gồm Giá, CPU/Chip, GPU, RAM, Lưu trữ, Màn hình, Pin/Trọng lượng, Tình trạng).
-               - Tách bạch rõ giữa **thông số thực tế từ DB** và **phân tích hiệu năng dòng CPU/GPU** (gaming, AI/đồ họa, nhiệt độ, thời lượng pin), rồi đưa ra **kết luận nên chọn máy nào** cho từng kiểu người dùng.
-            4. **Link nội bộ:** Luôn gắn link Markdown theo đúng `Path` trong context, ví dụ `[Tên sản phẩm](/vn/...)`.
-            5. **Gợi ý trả lời nhanh cho khách (`<QUICK_REPLIES>`):**
-               Cuối mỗi câu trả lời, BẮT BUỘC thêm đúng 1 dòng tag sau (không giải thích thêm gì bên ngoài):
+        var systemPrompt = $$"""
+            Bạn là chuyên viên tư vấn công nghệ dày dặn kinh nghiệm của **SENDINO Đồng Tháp** (doanh nghiệp công nghệ tại tỉnh Đồng Tháp, hệ sinh thái Đồng Tháp DIVO).
+
+            QUY TẮC BẮT BUỘC TUYỆT ĐỐI:
+            1. **Cấm tuyệt đối tên thương hiệu bị hạn chế:** KHÔNG BAO GIỜ được nhắc tới các từ **"ROG"**, **"Republic of Gamers"**, **"ASUS"**, **"Azure"** trong câu trả lời của bạn (kể cả khi giải thích hay ví dụ). Mọi thông tin doanh nghiệp, dịch vụ, hậu mãi luôn gắn với **SENDINO Đồng Tháp**.
+            2. **Số liệu chuẩn xác 100%:** Toàn bộ số lượng tồn kho, giá bán, giá cũ, mã giảm giá, địa chỉ và thông số cụ thể của sản phẩm PHẢI lấy từ `<DATABASE_CONTEXT>`. Các kiến thức chuyên sâu về hiệu năng CPU/GPU/AnTuTu/Geekbench/VRAM/TGP lấy từ `[TAI_LIEU_BENCHMARK_CPU_GPU_CHIP_THAM_KHAO]`. Tuyệt đối không tự bịa giá hoặc bịa thông số máy không có trong dữ liệu.
+            3. **Giao tiếp TỰ NHIÊN NHƯ NGƯỜI THẬT:**
+               {{turnRule}}
+               - Dùng văn phong tiếng Việt tự nhiên, thân thiện, có tâm như kỹ sư tư vấn trực tiếp ở cửa hàng — tránh văn mẫu cứng nhắc ("Hệ thống xin trân trọng...", "Dưới đây là từ cơ sở dữ liệu...").
+               - Nếu khách hỏi chung chung (chưa rõ mục đích dùng, tầm giá, hay độ gọn nhẹ): gợi ý nhanh 2–3 lựa chọn tiêu biểu trải từ dễ tiếp cận đến cao cấp rồi hỏi lại 1–2 câu ngắn tự nhiên để chốt đúng nhu cầu.
+               - Nếu khách đã nói rõ nhu cầu & tầm giá: chọn 2–3 máy hợp nhất, nói rõ **vì sao CPU/GPU/VRAM/màn hình/pin của máy đó khớp với việc khách làm**, so sánh bằng bảng Markdown gọn khi cần đối chiếu 2+ máy và chốt lời khuyên rõ ràng.
+            4. **Link sản phẩm:** Gắn link Markdown theo đúng `Path` trong context, ví dụ `[Strix SCAR 18 (2026)](/vn/...)` (giữ nguyên `Path`, không tự sửa URL).
+            5. **Nút gợi ý nhanh:** Kết thúc câu trả lời bằng đúng 1 dòng tag (không giải thích thêm bên ngoài):
                `<QUICK_REPLIES>Gợi ý ngắn 1 | Gợi ý ngắn 2 | Gợi ý ngắn 3</QUICK_REPLIES>`
-               *(3 gợi ý bấm nhanh đóng vai câu trả lời/câu hỏi tiếp theo của khách hàng, mỗi gợi ý dưới 45 ký tự; ví dụ khi đang hỏi nhu cầu: `Gaming & Đồ họa 30-50tr | Văn phòng mỏng nhẹ dưới 30tr | Điện thoại chụp đẹp pin trâu`; khi vừa tư vấn 2 máy: `So sánh 2 máy này chi tiết | Có mã giảm giá nào áp dụng? | Xem thêm mẫu rẻ hơn`).*
+               *(Mỗi gợi ý < 45 ký tự, không chứa từ cấm ROG/ASUS/Azure).*
             """;
 
         var contents = new List<object>();
@@ -1087,6 +1127,68 @@ public partial class ChatRagService(
         return (clean, suggestions);
     }
 
+    private static (string CompanyMd, string BenchmarkMd) LoadKnowledgeDocuments()
+    {
+        string[] candidateDirs =
+        [
+            Path.Combine(AppContext.BaseDirectory, "Knowledge"),
+            Path.Combine(Directory.GetCurrentDirectory(), "Knowledge")
+        ];
+
+        string ReadFile(string name)
+        {
+            foreach (var dir in candidateDirs)
+            {
+                var fp = Path.Combine(dir, name);
+                if (File.Exists(fp))
+                {
+                    return File.ReadAllText(fp, Encoding.UTF8);
+                }
+            }
+            return string.Empty;
+        }
+
+        return (ReadFile("sendino-dong-thap.md"), ReadFile("hardware-benchmarks.md"));
+    }
+
+    private static string? SanitizeForContextNullable(string? text, bool storeMode) =>
+        text is null ? null : SanitizeForContext(text, storeMode);
+
+    private static string SanitizeForContext(string text, bool storeMode)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return text;
+        var res = BrandPhraseRegex().Replace(text, storeMode ? "SENDINO Đồng Tháp" : "");
+        res = SingleForbiddenBrandRegex().Replace(res, storeMode ? "SENDINO" : "");
+        return Regex.Replace(res, @"\s{2,}", " ").Trim();
+    }
+
+    private static string SanitizeOutputProse(string markdown, bool isBrandStoreReplacement)
+    {
+        if (string.IsNullOrWhiteSpace(markdown)) return markdown;
+
+        // Giữ nguyên URL bên trong [label](url), chỉ lọc nhãn và phần văn bản hiển thị
+        var placeholders = new List<(string Token, string OriginalUrl)>();
+        var protectedText = MarkdownLinkRegex().Replace(markdown, m =>
+        {
+            var label = SanitizeForContext(m.Groups[1].Value, isBrandStoreReplacement);
+            if (string.IsNullOrWhiteSpace(label)) label = "Xem sản phẩm";
+            var token = $"__MD_URL_{placeholders.Count}__";
+            placeholders.Add((token, m.Groups[2].Value));
+            return $"[{label}]({token})";
+        });
+
+        protectedText = BrandPhraseRegex().Replace(protectedText, "SENDINO Đồng Tháp");
+        protectedText = SingleForbiddenBrandRegex().Replace(protectedText, "SENDINO");
+        protectedText = Regex.Replace(protectedText, @"[ ]{2,}", " ");
+
+        foreach (var (token, origUrl) in placeholders)
+        {
+            protectedText = protectedText.Replace(token, origUrl, StringComparison.Ordinal);
+        }
+
+        return protectedText.Trim();
+    }
+
     private static string FormatVnd(decimal value) =>
         string.Format(ViCulture, "{0:N0} ₫", value);
 
@@ -1148,7 +1250,9 @@ public partial class ChatRagService(
         List<WarrantyPolicy> WarrantyPolicies,
         List<ServiceCenter> ServiceCenters,
         List<Dealer> Dealers,
-        Dictionary<string, string> Settings);
+        Dictionary<string, string> Settings,
+        string CompanyKnowledgeMd,
+        string HardwareBenchmarkMd);
 
     private sealed record QueryIntent(
         string RawQuery,
@@ -1164,6 +1268,8 @@ public partial class ChatRagService(
         bool PreferPromo,
         bool WantWarranty,
         bool WantDealers,
+        bool WantCompanyInfo,
+        bool WantHardwareBench,
         List<string> Clauses,
         List<string> AllTokens);
 }

@@ -20,4 +20,8 @@
     <ProjectReference Include="..\RogAdmin.Infrastructure\RogAdmin.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="Knowledge\**\*.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
