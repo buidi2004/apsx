@@ -43,7 +43,7 @@ export function RogCanvasSequencePlayer({
         .then(res => res.json())
         .then(data => {
           if (data && Array.isArray(data.frames)) {
-            setFrames(data.frames.map((f: any) => typeof f === 'string' ? f : f.url));
+            setFrames(data.frames.map((f: string | { url: string }) => typeof f === 'string' ? f : f.url));
           }
         })
         .catch(err => console.error('Failed to load sequence manifest:', err));

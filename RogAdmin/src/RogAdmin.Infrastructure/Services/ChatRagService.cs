@@ -1178,7 +1178,8 @@ public partial class ChatRagService(
         using var reader = new StreamReader(stream, Encoding.UTF8);
 
         var fullRaw = new StringBuilder();
-        var emittedLength = 0;
+        var emittedRawIndex = 0;
+        const int StreamHoldbackChars = 22;
 
         while (!reader.EndOfStream && !ct.IsCancellationRequested)
         {
@@ -1200,24 +1201,17 @@ public partial class ChatRagService(
                 var tagStart = current.IndexOf("<QUICK_REPLIES", StringComparison.OrdinalIgnoreCase);
                 var safeEnd = tagStart >= 0 ? tagStart : current.Length;
 
-                // Giữ lại tối đa 15 ký tự cuối nếu có '<' đang mở dở để không lộ tag <QUICK_REPLIES>
-                if (tagStart < 0 && current.Length > emittedLength)
+                // Giữ lại tối đa StreamHoldbackChars + ranh giới từ để không cắt đôi "Republic of Gamers" / "ASUS" hoặc "<QUICK_REPLIES"
+                var emitLimit = Math.Max(0, safeEnd - StreamHoldbackChars);
+                if (emitLimit > emittedRawIndex)
                 {
-                    var tailCheckFrom = Math.Max(emittedLength, current.Length - 16);
-                    var openIdx = current.IndexOf('<', tailCheckFrom);
-                    if (openIdx >= 0 && "<QUICK_REPLIES>".StartsWith(current[openIdx..], StringComparison.OrdinalIgnoreCase))
+                    var slice = current[emittedRawIndex..emitLimit];
+                    var lastSpace = slice.LastIndexOfAny([' ', '\n', '\r', '\t']);
+                    if (lastSpace > 0)
                     {
-                        safeEnd = openIdx;
-                    }
-                }
-
-                if (safeEnd > emittedLength)
-                {
-                    var visibleSlice = SanitizeOutputProse(current[..safeEnd], isBrandStoreReplacement: false);
-                    if (visibleSlice.Length > emittedLength)
-                    {
-                        var delta = visibleSlice[emittedLength..];
-                        emittedLength = visibleSlice.Length;
+                        var cut = emittedRawIndex + lastSpace + 1;
+                        var delta = SanitizeOutputProse(current[emittedRawIndex..cut], isBrandStoreReplacement: false);
+                        emittedRawIndex = cut;
                         if (!string.IsNullOrEmpty(delta))
                         {
                             await onChunk(delta);
@@ -1232,6 +1226,16 @@ public partial class ChatRagService(
         }
 
         var finalRaw = fullRaw.ToString().Trim();
+        var finalTagIdx = finalRaw.IndexOf("<QUICK_REPLIES", StringComparison.OrdinalIgnoreCase);
+        var finalSafeEnd = finalTagIdx >= 0 ? finalTagIdx : finalRaw.Length;
+        if (finalSafeEnd > emittedRawIndex)
+        {
+            var tailDelta = SanitizeOutputProse(finalRaw[emittedRawIndex..finalSafeEnd], isBrandStoreReplacement: false);
+            if (!string.IsNullOrEmpty(tailDelta))
+            {
+                await onChunk(tailDelta);
+            }
+        }
         return string.IsNullOrWhiteSpace(finalRaw)
             ? "Xin lỗi, mình chưa tổng hợp được câu trả lời cho câu hỏi này. Bạn hãy cho biết nhu cầu sử dụng (gaming, đồ họa, văn phòng...) và tầm giá nhé!"
             : finalRaw;

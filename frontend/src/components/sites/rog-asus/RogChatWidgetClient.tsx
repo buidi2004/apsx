@@ -334,13 +334,13 @@ export default function RogChatWidgetClient({
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
 
-      const frames = buffer.split("\n\n");
+      const frames = buffer.split(/\r?\n\r?\n/);
       buffer = frames.pop() ?? "";
 
       for (const frame of frames) {
         let evName = "message";
         let dataLine = "";
-        for (const rawLine of frame.split("\n")) {
+        for (const rawLine of frame.split(/\r?\n/)) {
           if (rawLine.startsWith("event:")) {
             evName = rawLine.slice(6).trim();
           } else if (rawLine.startsWith("data:")) {

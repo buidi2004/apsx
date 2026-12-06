@@ -10,6 +10,21 @@ type OptimizedImageProps = Omit<ImageProps, "src" | "onError"> & {
 
 const DEFAULT_FALLBACK = "/sites/rog-asus/img/hot/strix-scar-18.webp";
 
+function sanitizeImageSrc(raw: string | null | undefined, fallback: string): string {
+  const s = (raw || "").trim();
+  if (!s || s === "null" || s === "undefined") return fallback;
+  if (s.startsWith("data:") || s.startsWith("/")) return s;
+  if (s.startsWith("http://") || s.startsWith("https://")) {
+    try {
+      new URL(s);
+      return s;
+    } catch {
+      return fallback;
+    }
+  }
+  return `/${s.replace(/^\/+/, "")}`;
+}
+
 export default function OptimizedImage({
   src,
   fallbackSrc = DEFAULT_FALLBACK,
@@ -17,9 +32,10 @@ export default function OptimizedImage({
   unoptimized,
   ...rest
 }: OptimizedImageProps) {
-  const candidateSrc = (src || "").trim() || fallbackSrc;
+  const safeFallback = sanitizeImageSrc(fallbackSrc, DEFAULT_FALLBACK);
+  const candidateSrc = sanitizeImageSrc(src, safeFallback);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const activeSrc = failedSrc === candidateSrc ? fallbackSrc : candidateSrc;
+  const activeSrc = failedSrc === candidateSrc ? safeFallback : candidateSrc;
 
   const isSvgOrData =
     activeSrc.toLowerCase().endsWith(".svg") || activeSrc.startsWith("data:");
@@ -31,7 +47,7 @@ export default function OptimizedImage({
       alt={alt || ""}
       unoptimized={unoptimized ?? isSvgOrData}
       onError={() => {
-        if (activeSrc !== fallbackSrc) {
+        if (activeSrc !== safeFallback) {
           setFailedSrc(candidateSrc);
         }
       }}

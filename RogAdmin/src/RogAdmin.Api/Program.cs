@@ -342,19 +342,24 @@ using (var scope = app.Services.CreateScope())
         }
 
         // Tạo index tối ưu tìm kiếm & truy vấn catalog (pg_trgm + composite index, idempotent)
-        try
+        var pgOptimizationStatements = new[]
         {
-            await db.Database.ExecuteSqlRawAsync("""
-                CREATE EXTENSION IF NOT EXISTS pg_trgm;
-                CREATE INDEX IF NOT EXISTS "IX_Products_CatalogSort" ON "Products" ("IsActive", "IsHot" DESC, "IsFeatured" DESC, "Name");
-                CREATE INDEX IF NOT EXISTS "IX_Products_Name_Trgm" ON "Products" USING gin (lower("Name") gin_trgm_ops);
-                CREATE INDEX IF NOT EXISTS "IX_Products_CategoryLower" ON "Products" (lower("CategorySlug"));
-                CREATE INDEX IF NOT EXISTS "IX_ProductSpecs_ProductOrder" ON "ProductSpecs" ("ProductId", "OrderIndex");
-                """);
-        }
-        catch (Exception ex)
+            """CREATE INDEX IF NOT EXISTS "IX_Products_CatalogSort" ON "Products" ("IsActive", "IsHot" DESC, "IsFeatured" DESC, "Name");""",
+            """CREATE INDEX IF NOT EXISTS "IX_Products_CategoryLower" ON "Products" (lower("CategorySlug"));""",
+            """CREATE INDEX IF NOT EXISTS "IX_ProductSpecs_ProductOrder" ON "ProductSpecs" ("ProductId", "OrderIndex");""",
+            """CREATE EXTENSION IF NOT EXISTS pg_trgm;""",
+            """CREATE INDEX IF NOT EXISTS "IX_Products_Name_Trgm" ON "Products" USING gin (lower("Name") gin_trgm_ops);"""
+        };
+        foreach (var stmt in pgOptimizationStatements)
         {
-            app.Logger.LogDebug(ex, "Bỏ qua khởi tạo index mở rộng pg_trgm trên PostgreSQL.");
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync(stmt);
+            }
+            catch (Exception ex)
+            {
+                app.Logger.LogDebug(ex, "Bỏ qua statement tối ưu PostgreSQL: {Stmt}", stmt);
+            }
         }
     }
     else if (resolvedDb.Provider == DatabaseProviderKind.Sqlite)
