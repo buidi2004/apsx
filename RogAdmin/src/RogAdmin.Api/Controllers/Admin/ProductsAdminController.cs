@@ -63,7 +63,8 @@ public class ProductsAdminController(
     IRepository<ProductSpec> specRepo,
     IUnitOfWork unitOfWork,
     IOutputCacheStore cacheStore,
-    IAuditLogService auditLog) : ControllerBase
+    IAuditLogService auditLog,
+    IMessageBroker? broker = null) : ControllerBase
 {
     /// <summary>Danh sách sản phẩm quản trị (phân trang, lọc danh mục, tìm kiếm, lọc kho).</summary>
     [HttpGet]
@@ -167,6 +168,10 @@ public class ProductsAdminController(
         productRepo.Update(product);
         await unitOfWork.SaveChangesAsync(ct);
         await cacheStore.EvictByTagAsync("public-content", ct);
+        if (broker is not null)
+        {
+            await broker.PublishAsync(BrokerTopics.ProductsUpdated, product.Slug, new { Action = "AdminUpdated", product.Id, product.Slug, product.Name }, ct);
+        }
 
         // Trả DTO thay vì entity EF để tránh vòng lặp Product.Price.Product khi serialize.
         var detail = await catalogService.GetProductBySlugAsync(product.Slug, includeInactive: true, ct: ct);
@@ -231,6 +236,10 @@ public class ProductsAdminController(
         await unitOfWork.SaveChangesAsync(ct);
 
         await cacheStore.EvictByTagAsync("public-content", ct);
+        if (broker is not null)
+        {
+            await broker.PublishAsync(BrokerTopics.ProductsUpdated, product.Slug, new { Action = "AdminCreated", product.Id, product.Slug, product.Name }, ct);
+        }
 
         var username = User.Identity?.Name ?? "Admin";
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -263,6 +272,10 @@ public class ProductsAdminController(
         await unitOfWork.SaveChangesAsync(ct);
 
         await cacheStore.EvictByTagAsync("public-content", ct);
+        if (broker is not null)
+        {
+            await broker.PublishAsync(BrokerTopics.ProductsUpdated, slug, new { Action = "AdminDeleted", Id = id, Slug = slug }, ct);
+        }
 
         var username = User.Identity?.Name ?? "Admin";
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -312,6 +325,10 @@ public class ProductsAdminController(
         await specRepo.AddAsync(spec, ct);
         await unitOfWork.SaveChangesAsync(ct);
         await cacheStore.EvictByTagAsync("public-content", ct);
+        if (broker is not null)
+        {
+            await broker.PublishAsync(BrokerTopics.ProductsUpdated, $"product-{id}", new { Action = "SpecAdded", ProductId = id, spec.SpecKey }, ct);
+        }
 
         return Ok(new ProductSpecItemDto(spec.Id, spec.ProductId, spec.SpecGroup, spec.SpecKey, spec.SpecValue, spec.OrderIndex));
     }
@@ -336,6 +353,10 @@ public class ProductsAdminController(
         specRepo.Update(spec);
         await unitOfWork.SaveChangesAsync(ct);
         await cacheStore.EvictByTagAsync("public-content", ct);
+        if (broker is not null)
+        {
+            await broker.PublishAsync(BrokerTopics.ProductsUpdated, $"product-{spec.ProductId}", new { Action = "SpecUpdated", spec.ProductId, spec.SpecKey }, ct);
+        }
 
         return Ok(new ProductSpecItemDto(spec.Id, spec.ProductId, spec.SpecGroup, spec.SpecKey, spec.SpecValue, spec.OrderIndex));
     }
@@ -348,9 +369,14 @@ public class ProductsAdminController(
         var spec = await specRepo.GetByIdAsync(specId, ct);
         if (spec == null) return NotFound(new { message = $"Không tìm thấy thông số #{specId}" });
 
+        var productId = spec.ProductId;
         specRepo.Remove(spec);
         await unitOfWork.SaveChangesAsync(ct);
         await cacheStore.EvictByTagAsync("public-content", ct);
+        if (broker is not null)
+        {
+            await broker.PublishAsync(BrokerTopics.ProductsUpdated, $"product-{productId}", new { Action = "SpecDeleted", ProductId = productId, SpecId = specId }, ct);
+        }
 
         return NoContent();
     }

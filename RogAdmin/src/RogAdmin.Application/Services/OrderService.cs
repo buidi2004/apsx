@@ -15,7 +15,8 @@ public class OrderService(
     IRepository<Coupon> couponRepo,
     IRepository<Customer> customerRepo,
     IRepository<CartItem> cartItemRepo,
-    IUnitOfWork unitOfWork) : IOrderService
+    IUnitOfWork unitOfWork,
+    IMessageBroker? broker = null) : IOrderService
 {
     public async Task<OrderDto> CreateAsync(CreateOrderRequest request, int? customerId, CancellationToken ct = default)
     {
@@ -182,6 +183,23 @@ public class OrderService(
 
         await orderRepo.AddAsync(order, ct);
         await unitOfWork.SaveChangesAsync(ct);
+
+        if (broker is not null)
+        {
+            await broker.PublishAsync(
+                BrokerTopics.OrdersCreated,
+                order.OrderCode,
+                new
+                {
+                    order.Id,
+                    order.OrderCode,
+                    order.CustomerName,
+                    order.Total,
+                    ItemsCount = order.Items.Count,
+                    Status = order.Status.ToString()
+                },
+                ct);
+        }
 
         return ToDto(order);
     }
@@ -366,6 +384,23 @@ public class OrderService(
 
         orderRepo.Update(order);
         await unitOfWork.SaveChangesAsync(ct);
+
+        if (broker is not null)
+        {
+            await broker.PublishAsync(
+                BrokerTopics.OrdersStatusChanged,
+                order.OrderCode,
+                new
+                {
+                    order.Id,
+                    order.OrderCode,
+                    PreviousStatus = previousStatus.ToString(),
+                    NewStatus = newStatus.ToString(),
+                    order.Total
+                },
+                ct);
+        }
+
         return true;
     }
 
@@ -385,6 +420,24 @@ public class OrderService(
         order.UpdatedAt = DateTime.UtcNow;
         orderRepo.Update(order);
         await unitOfWork.SaveChangesAsync(ct);
+
+        if (broker is not null)
+        {
+            await broker.PublishAsync(
+                BrokerTopics.OrdersStatusChanged,
+                order.OrderCode,
+                new
+                {
+                    order.Id,
+                    order.OrderCode,
+                    Event = "ShippingUpdated",
+                    order.ShippingCarrier,
+                    order.TrackingNumber,
+                    Status = order.Status.ToString()
+                },
+                ct);
+        }
+
         return true;
     }
 
@@ -412,6 +465,23 @@ public class OrderService(
         await RestoreInventoryAsync(order.Items, ct);
         orderRepo.Update(order);
         await unitOfWork.SaveChangesAsync(ct);
+
+        if (broker is not null)
+        {
+            await broker.PublishAsync(
+                BrokerTopics.OrdersStatusChanged,
+                order.OrderCode,
+                new
+                {
+                    order.Id,
+                    order.OrderCode,
+                    PreviousStatus = nameof(OrderStatus.Pending),
+                    NewStatus = nameof(OrderStatus.Cancelled),
+                    order.Total
+                },
+                ct);
+        }
+
         return true;
     }
 

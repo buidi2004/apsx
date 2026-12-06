@@ -14,7 +14,8 @@ public class ProductCatalogService(
     IRepository<ProductPrice> priceRepo,
     IRepository<Dealer> dealerRepo,
     IRepository<WarrantyRecord> warrantyRepo,
-    IUnitOfWork unitOfWork) : IProductCatalogService
+    IUnitOfWork unitOfWork,
+    IMessageBroker? broker = null) : IProductCatalogService
 {
     private static readonly CultureInfo ViCulture = new("vi-VN");
 
@@ -371,6 +372,15 @@ public class ProductCatalogService(
 
         await unitOfWork.SaveChangesAsync(ct);
 
+        if (broker is not null)
+        {
+            await broker.PublishAsync(
+                BrokerTopics.ProductsUpdated,
+                product.Slug,
+                new { Action = "PriceUpdated", product.Id, product.Slug, Price = product.Price.Price, Stock = product.Price.StockQuantity },
+                ct);
+        }
+
         var formattedPrice = price > 0 ? string.Format(ViCulture, "{0:N0} ₫", price) : "Liên hệ";
         var formattedOld = product.Price.OldPrice > 0 ? string.Format(ViCulture, "{0:N0} ₫", product.Price.OldPrice) : null;
 
@@ -490,6 +500,15 @@ public class ProductCatalogService(
         await priceRepo.AddAsync(price, ct);
         await unitOfWork.SaveChangesAsync(ct);
 
+        if (broker is not null)
+        {
+            await broker.PublishAsync(
+                BrokerTopics.ProductsUpdated,
+                product.Slug,
+                new { Action = "Created", product.Id, product.Slug, product.Name, price.Price },
+                ct);
+        }
+
         return new ProductListItemDto(
             product.Id,
             product.Slug,
@@ -532,6 +551,15 @@ public class ProductCatalogService(
         productRepo.Update(product);
         await unitOfWork.SaveChangesAsync(ct);
 
+        if (broker is not null)
+        {
+            await broker.PublishAsync(
+                BrokerTopics.ProductsUpdated,
+                product.Slug,
+                new { Action = "Updated", product.Id, product.Slug, product.Name },
+                ct);
+        }
+
         return new ProductListItemDto(
             product.Id,
             product.Slug,
@@ -568,6 +596,16 @@ public class ProductCatalogService(
 
         productRepo.Remove(product);
         await unitOfWork.SaveChangesAsync(ct);
+
+        if (broker is not null)
+        {
+            await broker.PublishAsync(
+                BrokerTopics.ProductsUpdated,
+                product.Slug,
+                new { Action = "Deleted", product.Id, product.Slug },
+                ct);
+        }
+
         return true;
     }
 }
