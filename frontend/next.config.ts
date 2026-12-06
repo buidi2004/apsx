@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
+import { resolveBackendInternalUrl } from "./src/lib/backend-url";
 
-const backendUrl = process.env.ROG_BACKEND_INTERNAL_URL || "http://localhost:5161";
+const backendUrl = resolveBackendInternalUrl("http://localhost:5161");
 
 const nextConfig: NextConfig = {
   /* config options here */

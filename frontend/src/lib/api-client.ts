@@ -3,8 +3,10 @@
  * Provides typed access to RogAdmin Backend API (/api/be/...); API failures are surfaced without synthetic data.
  */
 
+import { resolveBackendInternalUrl } from "./backend-url";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/be";
-const BE_INTERNAL_URL = process.env.ROG_BACKEND_INTERNAL_URL || "http://127.0.0.1:5161";
+const BE_INTERNAL_URL = resolveBackendInternalUrl();
 
 export interface PagedResult<T> {
   items: T[];

@@ -4,7 +4,9 @@
  * Hỗ trợ cả Server-side Rendering (SSR) và Client-side fetch qua /api/be
  */
 
-const BE_INTERNAL_URL = process.env.ROG_BACKEND_INTERNAL_URL || "http://127.0.0.1:5161";
+import { resolveBackendInternalUrl } from "./backend-url";
+
+const BE_INTERNAL_URL = resolveBackendInternalUrl();
 
 export interface HeroSlideDto {
   src: string;

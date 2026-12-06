@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
+import { resolveBackendInternalUrl } from "@/lib/backend-url";
 
-const backendUrl =
-  process.env.ROG_BACKEND_INTERNAL_URL || "http://127.0.0.1:5161";
+const backendUrl = resolveBackendInternalUrl();
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
