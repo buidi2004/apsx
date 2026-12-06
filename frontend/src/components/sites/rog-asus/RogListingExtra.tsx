@@ -4,6 +4,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { RogApi, type VideoItemDto } from "@/lib/api-client";
+import { useCart, formatVnd } from "@/lib/cart";
+import { buildSpecConfigHref, buildSpecHref, type PurchaseProductInput } from "./RogPurchaseBar";
 import "./RogListingExtra.css";
 
 /* ---------- Data scraped from rog.asus.com/vn/laptops-group/ ---------- */
@@ -237,32 +239,67 @@ const DISCLAIMER = [
 /* ---------- Sections ---------- */
 
 type HotProductItem = {
+  slug?: string;
   img: string;
   name: string;
   deal: boolean;
   priceLabel?: string | null;
   price?: string | null;
+  numericPrice?: number;
+  oldPrice?: number | null;
+  discountLabel?: string | null;
+  inStock?: boolean;
   cta?: string | null;
   href: string;
   specs: string[];
 };
 
+type RelatedProductItem = {
+  slug?: string;
+  img: string;
+  name: string;
+  href: string;
+  numericPrice?: number;
+  oldPrice?: number | null;
+  discountLabel?: string | null;
+  inStock?: boolean;
+};
+
+function deriveSlug(href: string, name: string): string {
+  const cleaned = href.replace(/^\/vn\//, "").replace(/^\/+/, "").replace(/\/+$/, "");
+  if (cleaned && cleaned !== "store" && cleaned !== "laptops-group") return cleaned;
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+function parseVndNumber(price?: string | null, fallback = 49990000): number {
+  const digits = (price || "").replace(/\D/g, "");
+  const n = digits ? parseInt(digits, 10) : 0;
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
 function HotProducts() {
+  const { addLine } = useCart();
   const [hotList, setHotList] = useState<HotProductItem[]>(HOT_PRODUCTS);
+  const [addedKey, setAddedKey] = useState<string | null>(null);
 
   useEffect(() => {
     let ignore = false;
     RogApi.getProducts({ category: "laptops", pageSize: 6 }).then((res) => {
-      if (!ignore && res.items && res.items.length > 0) {
+      if (!ignore && res && Array.isArray(res.items) && res.items.length > 0) {
         setHotList(
           res.items.map((p) => ({
-            img: p.thumbnailUrl || "/sites/rog-asus/img/hot/strix-scar-18.webp",
+            slug: p.slug,
+            img: p.thumbnailUrl || "",
             name: p.name,
-            specs: [p.tagline || p.modelCode || ""],
-            deal: !!p.discountLabel,
+            specs: [p.tagline || p.modelCode || ""].filter(Boolean),
+            deal: !!(p.discountLabel || p.oldPrice),
             priceLabel: (p.oldPrice ? "Giá ưu đãi" : "Giá khởi điểm") as string | null,
-            price: (p.price ? new Intl.NumberFormat("vi-VN").format(p.price) + " đ" : "") as string | null,
-            cta: "TÌM HIỂU THÊM" as string | null,
+            price: (p.price ? new Intl.NumberFormat("vi-VN").format(p.price) + " ₫" : null) as string | null,
+            numericPrice: p.price > 0 ? p.price : 49990000,
+            oldPrice: p.oldPrice,
+            discountLabel: p.discountLabel,
+            inStock: p.stockStatus !== "OutOfStock" && p.stockStatus !== 1 && p.stockStatus !== "1",
+            cta: "CHI TIẾT" as string | null,
             href: `/vn/${p.slug}`,
           }))
         );
@@ -270,6 +307,24 @@ function HotProducts() {
     }).catch(() => {});
     return () => { ignore = true; };
   }, []);
+
+  const toPurchaseInput = (p: HotProductItem): PurchaseProductInput => ({
+    slug: p.slug || deriveSlug(p.href, p.name),
+    name: p.name,
+    image: p.img,
+    price: p.numericPrice && p.numericPrice > 0 ? p.numericPrice : parseVndNumber(p.price, 49990000),
+    oldPrice: p.oldPrice,
+    discountLabel: p.discountLabel,
+    href: p.href,
+    inStock: p.inStock ?? true,
+  });
+
+  const handleQuickAdd = (p: HotProductItem) => {
+    const item = toPurchaseInput(p);
+    addLine({ slug: item.slug, name: item.name, image: item.image, price: item.price, href: item.href }, 1);
+    setAddedKey(item.slug);
+    window.setTimeout(() => setAddedKey((prev) => (prev === item.slug ? null : prev)), 1500);
+  };
 
   return (
     <section className="rog-hot">
@@ -285,72 +340,88 @@ function HotProducts() {
         </a>
       </div>
       <div className="rog-hot-grid">
-        {hotList.map((p) => (
-          <div className="rog-hot-card" key={p.name}>
-            {p.deal && <span className="rog-hot-deal">DEAL</span>}
-            {p.href.startsWith("/") ? (
-              <Link href={p.href} className="rog-hot-card-link">
-                <div className="rog-hot-img">
-                  <img src={p.img} alt={p.name} />
-                </div>
-                <h3 className="rog-hot-name">{p.name}</h3>
-                <ul className="rog-hot-specs">
-                  {p.specs.map((s, i) => (
-                    <li key={i}>{s}</li>
-                  ))}
-                </ul>
-                {p.price && (
-                  <div className="rog-hot-price-wrap">
-                    <span className="rog-hot-price-label">
-                      {p.priceLabel} <span className="rog-hot-info">ⓘ</span>
-                    </span>
-                    <span className="rog-hot-price">{p.price}</span>
-                  </div>
-                )}
-                <div className="rog-hot-actions">
-                  {p.cta && (
-                    <span className="rog-hot-cta">
-                      {p.cta}
-                    </span>
-                  )}
-                  <span className="rog-hot-more">
-                    TÌM HIỂU THÊM <span className="rog-hot-chev">›</span>
-                  </span>
-                </div>
+        {hotList.map((p) => {
+          const item = toPurchaseInput(p);
+          const isAdded = addedKey === item.slug;
+          const specHref = buildSpecHref(p.href, item.slug);
+          const configHref = buildSpecConfigHref(p.href, item.slug);
+          const cardBody = (
+            <>
+              <div className="rog-hot-img">
+                <img src={p.img} alt={p.name} />
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", marginBottom: "4px" }}>
+                <span style={{ color: item.inStock === false ? "#f87171" : "#4ade80", fontWeight: 700 }}>
+                  {item.inStock === false ? "● Tạm hết hàng" : "● Còn hàng chính hãng"}
+                </span>
+              </div>
+              <h3 className="rog-hot-name">{p.name}</h3>
+              <ul className="rog-hot-specs">
+                {p.specs.map((s, i) => (
+                  <li key={i}>{s}</li>
+                ))}
+              </ul>
+              <div className="rog-hot-price-wrap">
+                <span className="rog-hot-price-label">
+                  {p.priceLabel || "Giá niêm yết"} <span className="rog-hot-info">ⓘ</span>
+                </span>
+                <span className="rog-hot-price">{p.price || formatVnd(item.price)}</span>
+              </div>
+            </>
+          );
+
+          return (
+            <div className="rog-hot-card" key={p.name}>
+              {p.deal && <span className="rog-hot-deal">{p.discountLabel || "DEAL"}</span>}
+              <Link href={specHref} className="rog-hot-card-link">
+                {cardBody}
               </Link>
-            ) : (
-              <a href={p.href} target="_blank" rel="noreferrer" className="rog-hot-card-link">
-                <div className="rog-hot-img">
-                  <img src={p.img} alt={p.name} />
-                </div>
-                <h3 className="rog-hot-name">{p.name}</h3>
-                <ul className="rog-hot-specs">
-                  {p.specs.map((s, i) => (
-                    <li key={i}>{s}</li>
-                  ))}
-                </ul>
-                {p.price && (
-                  <div className="rog-hot-price-wrap">
-                    <span className="rog-hot-price-label">
-                      {p.priceLabel} <span className="rog-hot-info">ⓘ</span>
-                    </span>
-                    <span className="rog-hot-price">{p.price}</span>
-                  </div>
-                )}
-                <div className="rog-hot-actions">
-                  {p.cta && (
-                    <span className="rog-hot-cta">
-                      {p.cta}
-                    </span>
-                  )}
-                  <span className="rog-hot-more">
-                    TÌM HIỂU THÊM <span className="rog-hot-chev">›</span>
-                  </span>
-                </div>
-              </a>
-            )}
-          </div>
-        ))}
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", padding: "10px 0 4px", marginTop: "auto" }}>
+                <Link
+                  href={configHref}
+                  style={{
+                    flex: "1 1 130px",
+                    background: "#ff0036",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: "3px",
+                    padding: "9px 10px",
+                    fontSize: "11.5px",
+                    fontWeight: 800,
+                    textAlign: "center",
+                    textDecoration: "none",
+                    letterSpacing: "0.3px",
+                  }}
+                >
+                  CHỌN CẤU HÌNH & MUA
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => handleQuickAdd(p)}
+                  style={{
+                    flex: "1 1 100px",
+                    background: isAdded ? "#166534" : "#1b1b22",
+                    color: "#fff",
+                    border: `1px solid ${isAdded ? "#22c55e" : "#3a3a46"}`,
+                    borderRadius: "3px",
+                    padding: "9px 10px",
+                    fontSize: "11.5px",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                    letterSpacing: "0.5px",
+                  }}
+                >
+                  {isAdded ? "✓ ĐÃ THÊM" : "+ GIỎ HÀNG"}
+                </button>
+              </div>
+              <div className="rog-hot-actions" style={{ marginTop: "6px", display: "flex", justifyContent: "space-between", gap: "8px" }}>
+                <Link href={specHref} className="rog-hot-more" style={{ textDecoration: "none" }}>
+                  THÔNG SỐ CHI TIẾT <span className="rog-hot-chev">›</span>
+                </Link>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -362,7 +433,7 @@ function HotProducts() {
   useEffect(() => {
     let ignore = false;
     RogApi.getVideos().then((res) => {
-      if (!ignore && res && res.length > 0) {
+      if (!ignore && Array.isArray(res)) {
         setVideoList(res);
       }
     }).catch(() => {});
@@ -420,7 +491,7 @@ function HotProducts() {
   useEffect(() => {
     let ignore = false;
     RogApi.getArticles("highlights").then((res) => {
-      if (!ignore && res && res.length > 0) {
+      if (!ignore && Array.isArray(res)) {
         setArticleList(
           res.map((a) => ({
             img: a.img,
@@ -473,17 +544,24 @@ function HotProducts() {
 }
 
  export function RelatedProducts() {
-  const [productList, setProductList] = useState(RELATED_PRODUCTS);
+  const { addLine } = useCart();
+  const [productList, setProductList] = useState<RelatedProductItem[]>(RELATED_PRODUCTS);
+  const [addedKey, setAddedKey] = useState<string | null>(null);
 
   useEffect(() => {
     let ignore = false;
     RogApi.getProducts({ pageSize: 6 }).then((res) => {
-      if (!ignore && res.items && res.items.length > 0) {
+      if (!ignore && res && Array.isArray(res.items) && res.items.length > 0) {
         setProductList(
           res.items.slice(0, 4).map((p) => ({
-            img: p.thumbnailUrl || "/sites/rog-asus/img/detail/scar18-kv.webp",
+            slug: p.slug,
+            img: p.thumbnailUrl || "",
             name: p.name,
             href: `/vn/${p.slug}`,
+            numericPrice: p.price > 0 ? p.price : 19990000,
+            oldPrice: p.oldPrice,
+            discountLabel: p.discountLabel,
+            inStock: p.stockStatus !== "OutOfStock" && p.stockStatus !== 1 && p.stockStatus !== "1",
           }))
         );
       }
@@ -491,29 +569,83 @@ function HotProducts() {
     return () => { ignore = true; };
   }, []);
 
+  const toPurchaseInput = (p: RelatedProductItem): PurchaseProductInput => ({
+    slug: p.slug || deriveSlug(p.href, p.name),
+    name: p.name,
+    image: p.img,
+    price: p.numericPrice && p.numericPrice > 0 ? p.numericPrice : 19990000,
+    oldPrice: p.oldPrice,
+    discountLabel: p.discountLabel,
+    href: p.href,
+    inStock: p.inStock ?? true,
+  });
+
+  const handleQuickAdd = (p: RelatedProductItem) => {
+    const item = toPurchaseInput(p);
+    addLine({ slug: item.slug, name: item.name, image: item.image, price: item.price, href: item.href }, 1);
+    setAddedKey(item.slug);
+    window.setTimeout(() => setAddedKey((prev) => (prev === item.slug ? null : prev)), 1500);
+  };
+
   return (
     <section className="rog-relprod">
       <h2 className="rog-relprod-title">SẢN PHẨM LIÊN QUAN</h2>
       <div className="rog-relprod-grid">
-        {productList.map((p) =>
-          p.href.startsWith("/") ? (
-            <Link className="rog-relprod-card" key={p.name} href={p.href}>
-              <div className="rog-relprod-img">
-                <img src={p.img} alt={p.name} />
+        {productList.map((p) => {
+          const item = toPurchaseInput(p);
+          const isAdded = addedKey === item.slug;
+          const specHref = buildSpecHref(p.href, item.slug);
+          const configHref = buildSpecConfigHref(p.href, item.slug);
+          return (
+            <div className="rog-relprod-card" key={p.name} style={{ display: "flex", flexDirection: "column" }}>
+              <Link href={specHref} style={{ textDecoration: "none", color: "inherit", display: "block" }}>
+                <div className="rog-relprod-img">
+                  <img src={p.img} alt={p.name} />
+                </div>
+                <span className="rog-relprod-name">{p.name}</span>
+              </Link>
+              <div style={{ fontSize: "13px", fontWeight: 800, color: "#ff5c7a", margin: "6px 0 10px" }}>
+                {formatVnd(item.price)}
               </div>
-              <span className="rog-relprod-name">{p.name}</span>
-              <span className="rog-relprod-more">TÌM HIỂU THÊM <span className="rog-hot-chev">›</span></span>
-            </Link>
-          ) : (
-            <a className="rog-relprod-card" key={p.name} href={p.href} target="_blank" rel="noreferrer">
-              <div className="rog-relprod-img">
-                <img src={p.img} alt={p.name} />
+              <div style={{ display: "flex", gap: "8px", marginTop: "auto", flexWrap: "wrap" }}>
+                <Link
+                  href={configHref}
+                  style={{
+                    flex: "1 1 120px",
+                    background: "#ff0036",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: "3px",
+                    padding: "8px",
+                    fontSize: "11px",
+                    fontWeight: 800,
+                    textAlign: "center",
+                    textDecoration: "none",
+                  }}
+                >
+                  CHỌN CẤU HÌNH
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => handleQuickAdd(p)}
+                  style={{
+                    flex: "1 1 95px",
+                    background: isAdded ? "#166534" : "#1b1b22",
+                    color: "#fff",
+                    border: `1px solid ${isAdded ? "#22c55e" : "#3a3a46"}`,
+                    borderRadius: "3px",
+                    padding: "8px",
+                    fontSize: "11px",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                  }}
+                >
+                  {isAdded ? "✓ ĐÃ THÊM" : "+ GIỎ HÀNG"}
+                </button>
               </div>
-              <span className="rog-relprod-name">{p.name}</span>
-              <span className="rog-relprod-more">TÌM HIỂU THÊM <span className="rog-hot-chev">›</span></span>
-            </a>
-          )
-        )}
+            </div>
+          );
+        })}
       </div>
     </section>
   );

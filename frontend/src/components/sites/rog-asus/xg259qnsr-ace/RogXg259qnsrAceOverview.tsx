@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RogApi } from "@/lib/api-client";
-import { useCart } from "@/lib/cart";
 import RogProductAwards from "@/components/sites/rog-asus/universal/RogProductAwards";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 import "./xg259-style.css";
 import { XG259_FEATURES_HTML } from "./xg259-html";
 import { initXg259Runtime } from "./xg259-runtime";
@@ -21,16 +21,12 @@ export default function RogXg259qnsrAceOverview({
   basePath?: string;
 }) {
   const router = useRouter();
-  const { addLine } = useCart();
-  const [buyModalOpen, setBuyModalOpen] = useState(false);
   const [currentPrice, setCurrentPrice] = useState(price);
-  const [unitPriceNum, setUnitPriceNum] = useState(14990000);
 
   useEffect(() => {
     RogApi.getBatchPricing(["monitors/23-to-24-5-inches/rog-strix-xg259qnsr-ace"]).then((res) => {
-      if (res && res.length > 0) {
-        if (res[0].formattedPrice) setCurrentPrice(res[0].formattedPrice);
-        if (res[0].price) setUnitPriceNum(res[0].price);
+      if (res && res.length > 0 && res[0].formattedPrice) {
+        setCurrentPrice(res[0].formattedPrice);
       }
     }).catch(() => {});
 
@@ -101,7 +97,7 @@ export default function RogXg259qnsrAceOverview({
             <button
               type="button"
               className="rog-xg259-buy-btn"
-              onClick={() => setBuyModalOpen(true)}
+              onClick={() => router.push(buildSpecConfigHref(basePath))}
             >
               LỰA CHỌN
             </button>
@@ -117,125 +113,6 @@ export default function RogXg259qnsrAceOverview({
 
       {/* Official Awards & Media Reviews */}
       <RogProductAwards productName={productName} />
-
-      {/* 1:1 Purchase Options Modal */}
-      {buyModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.85)",
-            backdropFilter: "blur(10px)",
-            zIndex: 99999,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 20,
-          }}
-          onClick={() => setBuyModalOpen(false)}
-        >
-          <div
-            style={{
-              backgroundColor: "#111114",
-              border: "1px solid rgba(255, 0, 54, 0.4)",
-              maxWidth: 520,
-              width: "100%",
-              padding: 32,
-              position: "relative",
-              color: "#ffffff",
-              boxShadow: "0 20px 60px rgba(0, 0, 0, 0.8), 0 0 40px rgba(255, 0, 54, 0.2)",
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setBuyModalOpen(false)}
-              aria-label="Đóng"
-              style={{
-                position: "absolute",
-                top: 16,
-                right: 16,
-                background: "transparent",
-                border: "none",
-                color: "#aaaaaa",
-                fontSize: 24,
-                cursor: "pointer",
-                padding: "4px 10px",
-              }}
-            >
-              ✕
-            </button>
-
-            <h3
-              style={{
-                fontSize: 22,
-                fontWeight: 700,
-                color: "#ffffff",
-                marginBottom: 8,
-                letterSpacing: 0.5,
-              }}
-            >
-              {productName}
-            </h3>
-            <p style={{ color: "#ff0036", fontSize: 24, fontWeight: 700, marginBottom: 20 }}>
-              {currentPrice}
-            </p>
-            <p style={{ color: "#aaaaaa", fontSize: 14, lineHeight: 1.6, marginBottom: 24 }}>
-              Sản phẩm có sẵn tại ASUS Store Việt Nam và các đại lý chính hãng ủy quyền trên toàn quốc.
-            </p>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  addLine({
-                    slug: "monitors/23-to-24-5-inches/rog-strix-xg259qnsr-ace",
-                    name: productName,
-                    image: "/sites/rog-asus/img/detail/rog-xg259qnsr-ace.png",
-                    price: unitPriceNum,
-                    href: basePath,
-                    selectedSpecs: "FHD / 380Hz / 0.3ms",
-                  });
-                  router.push("/vn/checkout");
-                }}
-                style={{
-                  display: "block",
-                  textAlign: "center",
-                  background: "#ff0036",
-                  color: "#ffffff",
-                  padding: "14px 24px",
-                  fontSize: 14,
-                  fontWeight: 700,
-                  letterSpacing: 1,
-                  textTransform: "uppercase",
-                  borderRadius: 2,
-                  border: "none",
-                  cursor: "pointer",
-                }}
-              >
-                Mua Tại ASUS Store VN
-              </button>
-              <button
-                type="button"
-                onClick={() => setBuyModalOpen(false)}
-                style={{
-                  background: "transparent",
-                  color: "#aaaaaa",
-                  border: "1px solid rgba(255, 255, 255, 0.2)",
-                  padding: "12px 24px",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Đóng Cửa Sổ
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </article>
   );
 }

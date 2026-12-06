@@ -55,8 +55,8 @@ export default function CommunityPage() {
     RogApi.getCommunityInfo()
       .then((res) => {
         if (!ignore && res) {
-          if (res.channels && res.channels.length > 0) setChannels(res.channels);
-          if (res.tiers && res.tiers.length > 0) setTiers(res.tiers);
+          if (Array.isArray(res.channels)) setChannels(res.channels);
+          if (Array.isArray(res.tiers)) setTiers(res.tiers);
         }
       })
       .catch(() => {});

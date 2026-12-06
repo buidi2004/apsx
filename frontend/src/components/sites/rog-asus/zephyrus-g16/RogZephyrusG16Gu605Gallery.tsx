@@ -369,7 +369,7 @@ export default function RogZephyrusG16Gu605Gallery() {
               XEM THÔNG SỐ KỸ THUẬT →
             </Link>
             <Link
-              href="/vn/store"
+              href="/vn/laptops/rog-zephyrus/rog-zephyrus-g16-2025-gu605/spec#chon-cau-hinh"
               style={{
                 padding: "12px 28px",
                 background: "#ff0036",
@@ -380,7 +380,7 @@ export default function RogZephyrusG16Gu605Gallery() {
                 borderRadius: "2px",
               }}
             >
-              MUA NGAY (73.990.000 ₫)
+              CHỌN CẤU HÌNH & MUA (73.990.000 ₫)
             </Link>
           </div>
         </div>

@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useState, useEffect, useRef } from "react";
@@ -5,6 +6,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import productIndex from "./all-products-search-index.json";
 import { ROG_ARTICLES } from "@/components/sites/rog-asus/articles-data";
+import { parseVnd, useCart } from "@/lib/cart";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 
 interface SearchProduct {
   id: number;
@@ -23,6 +26,8 @@ interface RogSearchOverlayProps {
 }
 
 export default function RogSearchOverlay({ isOpen, onClose }: RogSearchOverlayProps) {
+  const { addLine } = useCart();
+  const [addedPartNo, setAddedPartNo] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [matchedProducts, setMatchedProducts] = useState<SearchProduct[]>([]);
   const [matchedArticles, setMatchedArticles] = useState<typeof ROG_ARTICLES>([]);
@@ -207,6 +212,7 @@ export default function RogSearchOverlay({ isOpen, onClose }: RogSearchOverlayPr
                 id="search"
                 type="text"
                 role="combobox"
+                aria-controls="headerSearchSuggestionPanel"
                 aria-expanded={matchedProducts.length > 0 || matchedArticles.length > 0}
                 autoComplete="off"
                 placeholder="Tìm kiếm laptop, màn hình, card đồ họa, phụ kiện ROG..."
@@ -301,6 +307,9 @@ export default function RogSearchOverlay({ isOpen, onClose }: RogSearchOverlayPr
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "32px" }}>
+              {loading && (
+                <div style={{ color: "#888", fontSize: "12px" }}>Đang cập nhật kết quả trực tuyến…</div>
+              )}
               {/* Product Section */}
               {matchedProducts.length > 0 && (
                 <div role="listbox" aria-label="product" className="SearchHeaderPanel__exploreResultBlock__gLg9J">
@@ -327,64 +336,123 @@ export default function RogSearchOverlay({ isOpen, onClose }: RogSearchOverlayPr
                       gap: "16px",
                     }}
                   >
-                    {matchedProducts.map((p) => (
-                      <Link
-                        key={p.partNo || p.title}
-                        role="option"
-                        aria-label={p.title}
-                        href={p.link}
-                        onClick={onClose}
-                        className="SearchHeaderPanel__searchResultItem__wTTlb"
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "16px",
-                          padding: "12px",
-                          background: "#111",
-                          border: "1px solid #222",
-                          textDecoration: "none",
-                          transition: "all 0.2s ease",
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.borderColor = "#ff0036";
-                          e.currentTarget.style.background = "#181818";
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.borderColor = "#222";
-                          e.currentTarget.style.background = "#111";
-                        }}
-                      >
-                        {p.img && (
-                          <img
-                            src={p.img}
-                            alt={p.title}
-                            style={{ width: "64px", height: "48px", objectFit: "contain", flexShrink: 0 }}
-                          />
-                        )}
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div
+                    {matchedProducts.map((p) => {
+                      const cleanSlug =
+                        p.link.replace(/^\/vn\//, "").replace(/^\/+|\/+$/g, "") ||
+                        p.partNo ||
+                        p.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+                      const numericPrice = parseVnd(p.price || "") || 24990000;
+                      const key = p.partNo || p.title;
+                      const isAdded = addedPartNo === key;
+                      return (
+                        <div
+                          key={key}
+                          role="option"
+                          aria-selected={false}
+                          aria-label={p.title}
+                          className="SearchHeaderPanel__searchResultItem__wTTlb"
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "12px",
+                            padding: "12px",
+                            background: "#111",
+                            border: "1px solid #222",
+                            transition: "all 0.2s ease",
+                          }}
+                        >
+                          <Link
+                            href={p.link}
+                            onClick={onClose}
                             style={{
-                              color: "#fff",
-                              fontSize: "14px",
-                              fontWeight: 600,
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "12px",
+                              flex: 1,
+                              minWidth: 0,
+                              textDecoration: "none",
                             }}
                           >
-                            {highlightMatch(p.title, query)}
-                          </div>
-                          {p.subName && (
-                            <div style={{ color: "#888", fontSize: "12px", marginTop: "2px" }}>{p.subName}</div>
-                          )}
-                          {p.price && (
-                            <div style={{ color: "#ff0036", fontSize: "12px", fontWeight: 700, marginTop: "4px" }}>
-                              {p.price}
+                            {p.img && (
+                              <img
+                                src={p.img}
+                                alt={p.title}
+                                style={{ width: "64px", height: "48px", objectFit: "contain", flexShrink: 0 }}
+                              />
+                            )}
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div
+                                style={{
+                                  color: "#fff",
+                                  fontSize: "14px",
+                                  fontWeight: 600,
+                                  whiteSpace: "nowrap",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                }}
+                              >
+                                {highlightMatch(p.title, query)}
+                              </div>
+                              {p.subName && (
+                                <div style={{ color: "#888", fontSize: "12px", marginTop: "2px" }}>{p.subName}</div>
+                              )}
+                              {p.price && (
+                                <div style={{ color: "#ff0036", fontSize: "12px", fontWeight: 700, marginTop: "4px" }}>
+                                  {p.price}
+                                </div>
+                              )}
                             </div>
-                          )}
+                          </Link>
+                          <div style={{ display: "flex", flexDirection: "column", gap: "6px", flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                router.push(buildSpecConfigHref(p.link, cleanSlug));
+                              }}
+                              style={{
+                                background: "#ff0036",
+                                color: "#fff",
+                                border: "none",
+                                borderRadius: "2px",
+                                padding: "5px 10px",
+                                fontSize: "11px",
+                                fontWeight: 800,
+                                cursor: "pointer",
+                              }}
+                            >
+                              CHỌN & MUA
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                addLine({
+                                  slug: cleanSlug,
+                                  name: p.title,
+                                  image: p.img,
+                                  price: numericPrice,
+                                  href: p.link,
+                                });
+                                setAddedPartNo(key);
+                                window.setTimeout(() => setAddedPartNo((prev) => (prev === key ? null : prev)), 1400);
+                              }}
+                              style={{
+                                background: isAdded ? "#166534" : "#1c1c24",
+                                color: "#fff",
+                                border: `1px solid ${isAdded ? "#22c55e" : "#383844"}`,
+                                borderRadius: "2px",
+                                padding: "4px 8px",
+                                fontSize: "10px",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {isAdded ? "✓ Đã thêm" : "+ Giỏ"}
+                            </button>
+                          </div>
                         </div>
-                      </Link>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -413,6 +481,7 @@ export default function RogSearchOverlay({ isOpen, onClose }: RogSearchOverlayPr
                       <Link
                         key={a.slug}
                         role="option"
+                        aria-selected={false}
                         aria-label={a.title}
                         href={`/vn/articles/${a.slug}`}
                         onClick={onClose}
@@ -472,6 +541,7 @@ export default function RogSearchOverlay({ isOpen, onClose }: RogSearchOverlayPr
                       <a
                         key={faq.id}
                         role="option"
+                        aria-selected={false}
                         aria-label={faq.name}
                         href={faq.url}
                         target="_blank"

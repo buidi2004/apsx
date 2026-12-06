@@ -20,16 +20,24 @@
   padding: 0 40px 0 32px;
 }
 
-/* ROG wordmark — red eye + red REPUBLIC OF GAMERS lettering */
+/* Brand wordmark — left header logo */
 .rog-nav-logo {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
+  display: inline-flex !important;
+  flex-shrink: 0 !important;
+  align-items: center !important;
+  height: 36px !important;
+  max-width: 155px !important;
+  overflow: hidden !important;
 }
-.rog-nav-logo svg {
-  display: block;
-  width: 155px;
-  height: auto;
+.rog-nav-logo svg,
+.rog-nav-logo img.rog-nav-logo-img,
+.rog-nav-logo-img {
+  display: block !important;
+  height: 36px !important;
+  max-height: 36px !important;
+  width: auto !important;
+  max-width: 155px !important;
+  object-fit: contain !important;
 }
 
 /* Desktop menu — uppercase white 16px Roboto Condensed, ~28px gap */
@@ -199,6 +207,16 @@
   width: 72px;
   height: auto;
 }
+.rog-nav-dino {
+  font-family: var(--rog-heading-font), "Roboto Condensed", sans-serif;
+  font-size: 18px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 2.5px;
+  line-height: 1;
+  color: #fff;
+  text-transform: uppercase;
+}
 .rog-nav-divider {
   width: 1px;
   height: 18px;
@@ -280,9 +298,15 @@
   }
   .rog-nav-logo {
     margin-right: auto;
+    height: 32px !important;
+    max-width: 130px !important;
   }
-  .rog-nav-logo svg {
-    width: 125px;
+  .rog-nav-logo svg,
+  .rog-nav-logo img.rog-nav-logo-img,
+  .rog-nav-logo-img {
+    height: 32px !important;
+    max-height: 32px !important;
+    max-width: 130px !important;
   }
   .rog-nav-right {
     margin-left: 0;

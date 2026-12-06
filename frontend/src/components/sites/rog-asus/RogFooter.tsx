@@ -75,13 +75,15 @@ function SocialIcons({ custom }: { custom?: Array<{ label: string; href: string 
   );
 }
 
-/* ROG eye paths extracted from the source wordmark svg */
-function RogEye({ className }: { className?: string }) {
+/* Footer brand lotus emblem replacing legacy ROG eye watermark */
+function FooterBrandEmblem({ className }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 70 37" aria-hidden focusable="false">
-      <path fill="currentColor" d="M22.2 29.1c.8.5 1.6 1 2.4 1.4 8.6 3.8 21.3 6.1 23.7 5.3C55 33.6 62.5 19.5 64.8 13c0 0-7 2.8-14.1 6.1-5.9 2.8-12.4 6-12.4 6l16.5-5s-4.4 10.4-10.2 11.6c-5.8 1.2-16-2.9-16-2.9.8-.7 11.6-8.6 36.8-18.9 1.1-.8 1.8-2.1 2-3.4-5.8.6-11.4 2.3-16.7 4.8-10.6 5-28.5 17.8-28.5 17.8zM3.8 24c1.8 2.3 9.2 4.2 10.2 4.4-4.6-3.2-14-12-14-12 1 2.7 2.3 5.2 3.8 7.6z" />
-      <path fill="currentColor" d="M25.6 22.9C30.5 19.3 47.9 4.6 64.7.6c0 0-8.8-1.4-21.3 2.5-4.5 1.4-11 7.7-23.1 19.4-1.6.9-7.5-2.5-10.9-4.1 0 0 5.6 8.9 7.6 11.5 3 4.1 8.5 6.5 8.5 6.5-.5-.5-4.3-4.5-5.4-6.8-.7-1.1.1-2.7 5.5-6.7z" />
-    </svg>
+    <img
+      src="/sites/rog-asus/img/dong-thap-divo-footer-logo.jpg"
+      alt="Đồng Tháp DIVO Logo"
+      className={className}
+      draggable={false}
+    />
   );
 }
 
@@ -99,7 +101,7 @@ export default function RogFooter() {
 
   useEffect(() => {
     RogApi.getSiteConfig().then((cfg) => {
-      if (cfg?.footer?.links && cfg.footer.links.length > 0) {
+      if (cfg?.footer?.links) {
         setFooterLinks(
           cfg.footer.links.map((l) => ({
             label: l.label,
@@ -109,7 +111,7 @@ export default function RogFooter() {
           }))
         );
       }
-      if (cfg?.footer?.legalLinks && cfg.footer.legalLinks.length > 0) {
+      if (cfg?.footer?.legalLinks) {
         setLegalLinks(
           cfg.footer.legalLinks.map((l) => ({
             label: l.label,
@@ -121,20 +123,18 @@ export default function RogFooter() {
       }
       if (cfg?.footer?.company) {
         setCompany({
-          name: cfg.footer.company.name || DEFAULT_COMPANY.name,
-          address: cfg.footer.company.address || DEFAULT_COMPANY.address,
-          businessRegistration:
-            cfg.footer.company.businessRegistration || DEFAULT_COMPANY.businessRegistration,
-          phone: cfg.footer.company.phone || DEFAULT_COMPANY.phone,
-          ecommerceLicense:
-            cfg.footer.company.ecommerceLicense || DEFAULT_COMPANY.ecommerceLicense,
+          name: cfg.footer.company.name ?? "",
+          address: cfg.footer.company.address ?? "",
+          businessRegistration: cfg.footer.company.businessRegistration ?? "",
+          phone: cfg.footer.company.phone ?? "",
+          ecommerceLicense: cfg.footer.company.ecommerceLicense ?? "",
         });
       }
       if (cfg?.footer?.badge) {
         setBadge({
           url: cfg.footer.badge.url || DEFAULT_BADGE.url,
-          image: cfg.footer.badge.image || DEFAULT_BADGE.image,
-          alt: cfg.footer.badge.alt || DEFAULT_BADGE.alt,
+          image: cfg.footer.badge.image ?? "",
+          alt: cfg.footer.badge.alt ?? "",
         });
       }
       if (cfg?.footer?.newsletter) {
@@ -144,13 +144,13 @@ export default function RogFooter() {
           button: cfg.footer.newsletter.button || DEFAULT_NEWSLETTER.button,
         });
       }
-      if (cfg?.footer?.region) {
+      if (cfg?.footer?.region !== undefined) {
         setRegion(cfg.footer.region);
       }
-      if (cfg?.footer?.copyright) {
+      if (cfg?.footer?.copyright !== undefined) {
         setCopyright(cfg.footer.copyright);
       }
-      if (cfg?.footer?.social && cfg.footer.social.length > 0) {
+      if (Array.isArray(cfg?.footer?.social)) {
         setSocialLinks(cfg.footer.social);
       }
     }).catch(() => {});
@@ -212,21 +212,23 @@ export default function RogFooter() {
           <p>{company.businessRegistration}</p>
           <p>{company.phone.startsWith("Điện thoại:") ? company.phone : `Điện thoại: ${company.phone}`}</p>
           <p>{company.ecommerceLicense}</p>
-          <a
-            href={badge.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <img
-              className="rog-ft-badge"
-              src={badge.image}
-              alt={badge.alt}
-            />
-          </a>
+          {badge.image ? (
+            <a
+              href={badge.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <img
+                className="rog-ft-badge"
+                src={badge.image}
+                alt={badge.alt}
+              />
+            </a>
+          ) : null}
         </div>
 
         <div className="rog-ft-watermark-wrap">
-          <RogEye className="rog-ft-watermark" />
+          <FooterBrandEmblem className="rog-ft-watermark" />
         </div>
 
         <div className="rog-ft-divider" />

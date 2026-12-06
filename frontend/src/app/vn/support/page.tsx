@@ -70,8 +70,8 @@ export default function SupportPage() {
     RogApi.getSupportInfo()
       .then((res) => {
         if (!ignore && res) {
-          if (res.centers && res.centers.length > 0) setCenters(res.centers);
-          if (res.policies && res.policies.length > 0) setPolicies(res.policies);
+          if (Array.isArray(res.centers)) setCenters(res.centers);
+          if (Array.isArray(res.policies)) setPolicies(res.policies);
         }
       })
       .catch(() => {});

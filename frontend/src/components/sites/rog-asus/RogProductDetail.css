@@ -198,8 +198,9 @@
   height: auto;
   display: block;
   max-height: 850px;
-  object-fit: cover;
+  object-fit: contain;
   object-position: center;
+  background: #000;
 }
 .rog-pd-hero-text {
   position: absolute;

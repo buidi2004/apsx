@@ -38,6 +38,13 @@ export default async function PrivacyPolicyPage() {
           <span style={{ color: "#ff0036", fontSize: "12px", fontWeight: 800, letterSpacing: "2px" }}>
             {"// LEGAL NOTICE & PRIVACY POLICY"}
           </span>
+          {siteConfig?.termsPrivacyHtml?.trim() ? (
+            <div
+              style={{ marginTop: "20px", lineHeight: 1.75, color: "#ccc", fontSize: "15px" }}
+              dangerouslySetInnerHTML={{ __html: siteConfig.termsPrivacyHtml }}
+            />
+          ) : (
+            <>
           <h1 style={{ fontSize: "36px", fontWeight: 900, margin: "12px 0 24px" }}>
             CHÍNH SÁCH BẢO MẬT THÔNG TIN
           </h1>
@@ -90,6 +97,8 @@ export default async function PrivacyPolicyPage() {
               </p>
             </section>
           </div>
+            </>
+          )}
         </div>
       </main>
 

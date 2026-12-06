@@ -3,27 +3,75 @@
 .rog-hero {
   position: relative;
   width: 100%;
-  height: 555px;
+  display: grid;
+  grid-template-columns: 100%;
   overflow: hidden;
   background: #000;
 }
 
 .rog-hero-slide {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
+  display: block;
+  width: 100%;
+  height: 0;
+  overflow: hidden;
   opacity: 0;
-  transition: opacity 0.5s cubic-bezier(0.445, 0.05, 0.55, 0.95);
+  visibility: hidden;
+  transition: opacity 0.45s cubic-bezier(0.445, 0.05, 0.55, 0.95);
   pointer-events: none;
+  z-index: 0;
 }
 .rog-hero-slide-active {
+  height: auto;
+  overflow: visible;
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  z-index: 1;
+}
+.rog-hero-slide picture {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .rog-hero-slide img {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
+  max-height: 82vh;
+  object-fit: contain;
+  object-position: center;
   display: block;
+  background: #000;
+}
+.rog-hero-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  width: 40px;
+  height: 52px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(10, 10, 15, 0.45);
+  color: #fff;
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.72;
+  transition: background 0.2s, opacity 0.2s;
+}
+.rog-hero-nav:hover {
+  background: rgba(255, 0, 54, 0.85);
+  opacity: 1;
+}
+.rog-hero-prev {
+  left: 14px;
+}
+.rog-hero-next {
+  right: 14px;
 }
 
 .rog-hero-indicators {
@@ -81,10 +129,15 @@
 }
 
 @media (max-width: 1023px) {
-  .rog-hero {
-    height: 600px;
+  .rog-hero-slide-active img {
+    max-height: 65vh;
   }
   .rog-hero-bar {
     width: 40px;
+  }
+  .rog-hero-nav {
+    width: 32px;
+    height: 42px;
+    font-size: 22px;
   }
 }

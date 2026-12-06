@@ -122,7 +122,7 @@ export function generateDynamicDetailProduct(slug: string[]): DetailProduct {
     ],
     relatedArticles: [
       {
-        img: "/sites/rog-asus/img/articles/art-1.webp",
+        img: "/sites/rog-asus/img/articles/rtx-50-series.webp",
         title: "ROG tại Gamescom 2026: Định hình tương lai gaming thế hệ mới",
         href: "/vn/articles",
       },

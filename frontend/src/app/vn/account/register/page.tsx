@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import RogNavbar from "@/components/sites/rog-asus/RogNavbar";
 import RogPromoBar from "@/components/sites/rog-asus/RogPromoBar";
@@ -39,6 +39,14 @@ export default function CustomerRegisterPage() {
   });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [redirectTo, setRedirectTo] = useState("/vn/account");
+
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get("redirect");
+    if (raw && raw.startsWith("/") && !raw.startsWith("//")) {
+      queueMicrotask(() => setRedirectTo(raw));
+    }
+  }, []);
 
   const update = (field: keyof typeof form, value: string) =>
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -60,7 +68,7 @@ export default function CustomerRegisterPage() {
         password: form.password,
       });
       saveCustomerAuth(auth);
-      router.push("/vn/account");
+      router.push(redirectTo);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đăng ký thất bại.");
     } finally {
@@ -115,7 +123,12 @@ export default function CustomerRegisterPage() {
 
           <p style={{ margin: "18px 0 0", fontSize: "13px", color: "#888", textAlign: "center" }}>
             Đã có tài khoản?{" "}
-            <Link href="/vn/account/login" style={{ color: "#ff0036", fontWeight: 700, textDecoration: "none" }}>Đăng nhập</Link>
+            <Link
+              href={redirectTo !== "/vn/account" ? `/vn/account/login?redirect=${encodeURIComponent(redirectTo)}` : "/vn/account/login"}
+              style={{ color: "#ff0036", fontWeight: 700, textDecoration: "none" }}
+            >
+              Đăng nhập
+            </Link>
           </p>
         </div>
       </main>

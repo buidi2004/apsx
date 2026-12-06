@@ -77,24 +77,25 @@ export default function WhereToBuyPage() {
   const [filterCity, setFilterCity] = useState<string>("all");
 
   useEffect(() => {
-    RogApi.getDealers().then((beDealers) => {
-      if (beDealers && beDealers.length > 0) {
-        // Merge BE dealers
-        const mapped: Dealer[] = beDealers.map((d) => {
-          return {
-            name: d.name.toUpperCase(),
-            type: d.isOfficialPartner ? "Đại Lý Ủy Quyền Chính Thức ROG" : "Đại Lý Bán Lẻ Công Nghệ",
-            city: d.cityCoverage.toLowerCase().includes("hà nội") && !d.cityCoverage.toLowerCase().includes("hcm") ? "hn" : (d.cityCoverage.toLowerCase().includes("đà nẵng") && !d.cityCoverage.toLowerCase().includes("hcm") ? "danang" : "hcm"),
-            cityLabel: d.cityCoverage,
-            address: d.cityCoverage,
-            hotline: d.hotline,
-            website: d.websiteUrl,
-            badge: d.isOfficialPartner ? "ROG AUTHORIZED PARTNER" : "CHIẾN LƯỢC",
-          };
-        });
-        setDealers(mapped);
-      }
-    });
+    RogApi.getDealers()
+      .then((beDealers) => {
+        if (Array.isArray(beDealers)) {
+          const mapped: Dealer[] = beDealers.map((d) => {
+            return {
+              name: d.name.toUpperCase(),
+              type: d.isOfficialPartner ? "Đại Lý Ủy Quyền Chính Thức ROG" : "Đại Lý Bán Lẻ Công Nghệ",
+              city: d.cityCoverage.toLowerCase().includes("hà nội") && !d.cityCoverage.toLowerCase().includes("hcm") ? "hn" : (d.cityCoverage.toLowerCase().includes("đà nẵng") && !d.cityCoverage.toLowerCase().includes("hcm") ? "danang" : "hcm"),
+              cityLabel: d.cityCoverage,
+              address: d.cityCoverage,
+              hotline: d.hotline,
+              website: d.websiteUrl,
+              badge: d.isOfficialPartner ? "ROG AUTHORIZED PARTNER" : "CHIẾN LƯỢC",
+            };
+          });
+          setDealers(mapped);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const filteredDealers =

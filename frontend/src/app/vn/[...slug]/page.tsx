@@ -464,12 +464,23 @@ function categoryLabel(slug: string[]): string {
   return CATEGORY_LABELS[groupKey(slug)] ?? "Sản phẩm";
 }
 
+function decodeSlugSegments(segments: string[]): string[] {
+  return segments.map((s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  });
+}
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ slug: string[] }>;
 }): Promise<Metadata> {
-  const { slug } = await params;
+  const { slug: rawSlug } = await params;
+  const slug = decodeSlugSegments(rawSlug);
   const key = slug.join("/");
 
   // 1. Check local catalog cache for 100% exact title & description from ASUS ROG VN
@@ -583,7 +594,8 @@ export default async function CategoryPage({
 }: {
   params: Promise<{ slug: string[] }>;
 }) {
-  const { slug } = await params;
+  const { slug: rawSlug } = await params;
+  const slug = decodeSlugSegments(rawSlug);
   const key = slug.join("/");
 
   if (key === "gaming-handhelds") {

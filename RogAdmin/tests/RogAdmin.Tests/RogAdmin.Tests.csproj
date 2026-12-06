@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\RogAdmin.Domain\RogAdmin.Domain.csproj" />
     <ProjectReference Include="..\..\src\RogAdmin.Application\RogAdmin.Application.csproj" />
     <ProjectReference Include="..\..\src\RogAdmin.Infrastructure\RogAdmin.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\RogAdmin.Api\RogAdmin.Api.csproj" />
   </ItemGroup>
 
 </Project>

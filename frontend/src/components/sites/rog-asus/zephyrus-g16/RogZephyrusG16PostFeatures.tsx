@@ -4,6 +4,8 @@
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { RogApi, type PublicReviewDto } from "@/lib/api-client";
+import { useCart, formatVnd } from "@/lib/cart";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 
 type Award = {
   id: string;
@@ -245,6 +247,8 @@ const DISCLAIMERS: string[] = [
 ];
 
 export default function RogZephyrusG16PostFeatures() {
+  const { addLine } = useCart();
+  const [addedKey, setAddedKey] = useState<string | null>(null);
   const [activeVideoModal, setActiveVideoModal] = useState<string | null>(null);
   const [articlePage, setArticlePage] = useState(0);
   const [recPage, setRecPage] = useState(0);
@@ -823,30 +827,55 @@ export default function RogZephyrusG16PostFeatures() {
                       </div>
                     </Link>
 
-                    <div style={{ display: "flex", flexDirection: "column", gap: "10px", width: "100%", marginTop: "auto" }}>
-                      {lap.buyUrl ? (
-                        <div className="RecommendRelatedItem__productCustomizeButton__Uh69i">
-                          <div className="ButtonRed__redFullButton__0lMzl ButtonRed__isSmall__MI8RB">
-                            <a
-                              href={lap.buyUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn ButtonRed__btnRed__SXGza ButtonRed__isFull__6Glcz ButtonRed__isShort__sbOeL"
-                              style={{ display: "block", textDecoration: "none" }}
-                            >
-                              <div className="ButtonRed__inner__U++OE">
-                                <span className="buttonName">Mua ngay</span>
-                              </div>
-                              <div className="ButtonRed__hoverColor__0DIt8" />
-                            </a>
-                          </div>
-                        </div>
-                      ) : null}
-
+                    <div style={{ fontSize: "14px", fontWeight: 800, color: "#ff0036", marginBottom: "10px" }}>
+                      {formatVnd(54990000)}
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%", marginTop: "auto" }}>
+                      <div style={{ display: "flex", gap: "8px" }}>
+                        <Link
+                          href={buildSpecConfigHref(lap.link, lap.id)}
+                          style={{
+                            flex: 1,
+                            padding: "9px 8px",
+                            background: "#ff0036",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: "3px",
+                            fontSize: "11.5px",
+                            fontWeight: 800,
+                            textAlign: "center",
+                            textDecoration: "none",
+                          }}
+                        >
+                          CHỌN CẤU HÌNH
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const slug = lap.link.replace(/^\/vn\//, "").replace(/^\/+|\/+$/g, "") || lap.id;
+                            addLine({ slug, name: lap.name, image: lap.img, price: 54990000, href: lap.link }, 1);
+                            setAddedKey(lap.id);
+                            window.setTimeout(() => setAddedKey((prev) => (prev === lap.id ? null : prev)), 1500);
+                          }}
+                          style={{
+                            flex: 1,
+                            padding: "9px 8px",
+                            background: addedKey === lap.id ? "#166534" : "#1c1c24",
+                            color: "#fff",
+                            border: `1px solid ${addedKey === lap.id ? "#22c55e" : "#3a3a46"}`,
+                            borderRadius: "3px",
+                            fontSize: "12px",
+                            fontWeight: 800,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {addedKey === lap.id ? "✓ ĐÃ THÊM" : "+ GIỎ HÀNG"}
+                        </button>
+                      </div>
                       <div className="RecommendRelatedItem__relatedProductMoreBox__MtnMi">
                         <Link
                           href={lap.link}
-                          aria-label="TÌM HIỂU THÊM"
+                          aria-label="CHI TIẾT"
                           className="MoreButton__moreButton__c16n8 MoreButton__largerFontSize__BmxsE MoreButton__isBlackBackground__ZbmFL"
                           style={{
                             display: "inline-flex",
@@ -855,12 +884,12 @@ export default function RogZephyrusG16PostFeatures() {
                             fontSize: "12px",
                             fontWeight: 700,
                             letterSpacing: "1px",
-                            color: "#fff",
+                            color: "#ccc",
                             textDecoration: "none",
-                            padding: "6px 0",
+                            padding: "4px 0",
                           }}
                         >
-                          TÌM HIỂU THÊM
+                          CHI TIẾT
                           <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 32 32" fill="#ff0036">
                             <path d="M23.07 13.77L9.06 0v6.7l9.18 8.94-9.18 9.66V32l14.01-14.49 1.87-1.87-1.87-1.87z" />
                           </svg>
@@ -940,10 +969,54 @@ export default function RogZephyrusG16PostFeatures() {
                       </div>
                     </Link>
 
-                    <div className="RecommendRelatedItem__relatedProductMoreBox__MtnMi" style={{ marginTop: "auto" }}>
+                    <div style={{ fontSize: "14px", fontWeight: 800, color: "#ff0036", marginBottom: "10px" }}>
+                      {formatVnd(3490000)}
+                    </div>
+                    <div style={{ display: "flex", gap: "8px", width: "100%", marginTop: "auto", marginBottom: "8px" }}>
+                      <Link
+                        href={buildSpecConfigHref(acc.link, acc.id)}
+                        style={{
+                          flex: 1,
+                          padding: "9px 8px",
+                          background: "#ff0036",
+                          color: "#fff",
+                          border: "none",
+                          borderRadius: "3px",
+                          fontSize: "11.5px",
+                          fontWeight: 800,
+                          textAlign: "center",
+                          textDecoration: "none",
+                        }}
+                      >
+                        CHỌN CẤU HÌNH
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const slug = acc.link.replace(/^\/vn\//, "").replace(/^\/+|\/+$/g, "") || acc.id;
+                          addLine({ slug, name: acc.name, image: acc.img, price: 3490000, href: acc.link }, 1);
+                          setAddedKey(acc.id);
+                          window.setTimeout(() => setAddedKey((prev) => (prev === acc.id ? null : prev)), 1500);
+                        }}
+                        style={{
+                          flex: 1,
+                          padding: "9px 8px",
+                          background: addedKey === acc.id ? "#166534" : "#1c1c24",
+                          color: "#fff",
+                          border: `1px solid ${addedKey === acc.id ? "#22c55e" : "#3a3a46"}`,
+                          borderRadius: "3px",
+                          fontSize: "12px",
+                          fontWeight: 800,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {addedKey === acc.id ? "✓ ĐÃ THÊM" : "+ GIỎ HÀNG"}
+                      </button>
+                    </div>
+                    <div className="RecommendRelatedItem__relatedProductMoreBox__MtnMi">
                       <Link
                         href={acc.link}
-                        aria-label="TÌM HIỂU THÊM"
+                        aria-label="CHI TIẾT"
                         className="MoreButton__moreButton__c16n8 MoreButton__largerFontSize__BmxsE MoreButton__isBlackBackground__ZbmFL"
                         style={{
                           display: "inline-flex",
@@ -952,12 +1025,12 @@ export default function RogZephyrusG16PostFeatures() {
                           fontSize: "12px",
                           fontWeight: 700,
                           letterSpacing: "1px",
-                          color: "#fff",
+                          color: "#ccc",
                           textDecoration: "none",
-                          padding: "6px 0",
+                          padding: "4px 0",
                         }}
                       >
-                        TÌM HIỂU THÊM
+                        CHI TIẾT
                         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 32 32" fill="#ff0036">
                           <path d="M23.07 13.77L9.06 0v6.7l9.18 8.94-9.18 9.66V32l14.01-14.49 1.87-1.87-1.87-1.87z" />
                         </svg>

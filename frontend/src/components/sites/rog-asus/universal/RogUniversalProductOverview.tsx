@@ -8,6 +8,7 @@ import { RogApi } from "@/lib/api-client";
 import RogCustomProductView from "./RogCustomProductView";
 import RogCatalogInteractive from "./RogCatalogInteractive";
 import RogDetailInteractive, { type RogExtractedScript } from "./RogDetailInteractive";
+import { RogUniversalBuyBar, RogInlineSpecConfigurator } from "../RogPurchaseBar";
 import rogArticleThumbsRaw from "./rog-article-thumbs.json";
 
 const ARTICLE_THUMBS = rogArticleThumbsRaw as Record<string, string>;
@@ -353,8 +354,17 @@ export async function fetchRogPage(slugPath: string): Promise<{
     }
   }
 
+  // Skip external rog.asus.com fetch for non-ASCII slugs (custom DB products like Vietnamese slugs)
+  if (/[^\x00-\x7F]/.test(cleanSlugPath)) {
+    return null;
+  }
+
   // Attempt fetch from rog.asus.com/vn/
-  const targetUrl = `https://rog.asus.com/vn/${cleanSlugPath}/`;
+  const encodedPath = cleanSlugPath
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+  const targetUrl = `https://rog.asus.com/vn/${encodedPath}/`;
   let res: Response;
   try {
     res = await fetch(targetUrl, {
@@ -471,22 +481,38 @@ export async function fetchRogPage(slugPath: string): Promise<{
 }
 
 export default async function RogUniversalProductOverview({ slug }: Props) {
-  const slugPath = slug.join("/");
-
-  // 1. Prioritize official ASUS ROG presentation
-  const data = await fetchRogPage(slugPath);
-
-  // 2. If no official page exists, check Admin Backend for custom-created products
-  if (!data) {
-    let dbProduct = null;
+  const decodedSlug = slug.map((s) => {
     try {
-      dbProduct = await RogApi.getProductItem(slugPath);
+      return decodeURIComponent(s);
     } catch {
-      // not in db
+      return s;
     }
+  });
+  const slugPath = decodedSlug.join("/");
+  const isSpecSubpage = /\/spec$/i.test(slugPath);
+  const baseProductSlug = slugPath.replace(/\/(spec|gallery|award|wtb|helpdesk)$/i, "");
 
+  // 1. Check Backend DB first when this is a /spec subpage or custom product created in Admin
+  let dbProduct = null;
+  try {
+    dbProduct = await RogApi.getProductItem(baseProductSlug);
+  } catch {
+    // fallback to upstream HTML if DB lookup errors
+  }
+
+  // 2. Prioritize official ASUS ROG presentation when cached/available
+  let data = await fetchRogPage(slugPath);
+  if (!data && isSpecSubpage && baseProductSlug !== slugPath) {
     if (dbProduct) {
-      return <RogCustomProductView product={dbProduct} />;
+      return <RogCustomProductView product={dbProduct} isSpecPage />;
+    }
+    data = await fetchRogPage(baseProductSlug);
+  }
+
+  // 3. If no official page exists, render Backend DB product (custom / TGDD / Admin product)
+  if (!data) {
+    if (dbProduct) {
+      return <RogCustomProductView product={dbProduct} isSpecPage={isSpecSubpage} />;
     }
 
     notFound();
@@ -496,6 +522,8 @@ export default async function RogUniversalProductOverview({ slug }: Props) {
     data.mainHtml.includes("ProductResult__") ||
     data.mainHtml.includes("ProductResultItem__") ||
     (data.mainHtml.includes("SeriesHome__") && !data.mainHtml.includes("productOverview"));
+
+  const ssrProduct = !isCatalogListing ? dbProduct : null;
 
   const { sanitizedMainHtml, allCssLinks, allStyles, extractedScripts, wfPage, wfSite } =
     prepareOverviewAssets(data.mainHtml, data.cssLinks, data.styles);
@@ -568,16 +596,23 @@ export default async function RogUniversalProductOverview({ slug }: Props) {
         suppressHydrationWarning
       />
 
-      {/* 5. Official ROG Footer */}
+      {/* 5. Dynamic Catalog DB Grid & Interactive Filters (always rendered ABOVE Footer) */}
+      {isCatalogListing && <RogCatalogInteractive />}
+
+      {/* 6. Full-page Inline Configurator (Options + Accessories + Coupons + Checkout, no popup) */}
+      {!isCatalogListing && <RogInlineSpecConfigurator slugPath={slugPath} initialProduct={ssrProduct} />}
+
+      {/* 7. Sticky Universal Buy Bar (scrolls to #chon-cau-hinh or redirects to /spec#chon-cau-hinh) */}
+      {!isCatalogListing && <RogUniversalBuyBar slugPath={slugPath} />}
+
+      {/* 8. Official ROG Footer (always anchored at bottom) */}
       <RogFooter />
 
-      {/* 6. ROG AI Chat Widget */}
+      {/* 9. ROG AI Chat Widget */}
       <RogChatWidget />
 
-      {/* 7. Client Interactive Controllers (Catalog vs Product Detail Runtime) */}
-      {isCatalogListing ? (
-        <RogCatalogInteractive />
-      ) : (
+      {/* 10. Product Detail Runtime Controller */}
+      {!isCatalogListing && (
         <RogDetailInteractive
           scripts={extractedScripts}
           slugPath={slugPath}

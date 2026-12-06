@@ -4,6 +4,8 @@
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { RogApi, type PublicReviewDto } from "@/lib/api-client";
+import { useCart, formatVnd } from "@/lib/cart";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 
 type Award = {
   id: string;
@@ -108,6 +110,8 @@ const DISCLAIMERS: string[] = [
 ];
 
 export default function RogZephyrusDuo2026PostFeatures() {
+  const { addLine } = useCart();
+  const [addedKey, setAddedKey] = useState<string | null>(null);
   const [awardIdx, setAwardIdx] = useState(0);
   const [email, setEmail] = useState("");
   const [isSubscribed, setIsSubscribed] = useState(false);
@@ -431,34 +435,82 @@ export default function RogZephyrusDuo2026PostFeatures() {
           Sản phẩm liên quan trong hệ sinh thái ROG
         </h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "20px" }}>
-          {RELATED_PRODUCTS.map((prod) => (
-            <Link
-              key={prod.id}
-              href={prod.href}
-              style={{
-                backgroundColor: "#121212",
-                border: "1px solid #222",
-                borderRadius: "12px",
-                padding: "20px",
-                textDecoration: "none",
-                color: "inherit",
-                display: "flex",
-                flexDirection: "column",
-                transition: "transform 0.2s ease, border-color 0.2s ease"
-              }}
-            >
-              <div style={{ height: "160px", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "16px" }}>
-                <img
-                  src={prod.img}
-                  alt={prod.name}
-                  style={{ maxHeight: "140px", maxWidth: "100%", objectFit: "contain" }}
-                />
+          {RELATED_PRODUCTS.map((prod) => {
+            const slug = prod.href.replace(/^\/vn\//, "").replace(/^\/+|\/+$/g, "") || prod.id;
+            const isAdded = addedKey === prod.id;
+            return (
+              <div
+                key={prod.id}
+                style={{
+                  backgroundColor: "#121212",
+                  border: "1px solid #222",
+                  borderRadius: "12px",
+                  padding: "20px",
+                  color: "inherit",
+                  display: "flex",
+                  flexDirection: "column",
+                }}
+              >
+                <Link href={prod.href} style={{ textDecoration: "none", color: "inherit", display: "block" }}>
+                  <div style={{ height: "160px", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "16px" }}>
+                    <img
+                      src={prod.img}
+                      alt={prod.name}
+                      style={{ maxHeight: "140px", maxWidth: "100%", objectFit: "contain" }}
+                    />
+                  </div>
+                  <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 8px", color: "#fff" }}>{prod.name}</h3>
+                  <p style={{ fontSize: "12px", color: "#888", lineHeight: "1.5", margin: "0 0 10px" }}>{prod.tagline}</p>
+                </Link>
+                <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <div style={{ fontSize: "14px", fontWeight: 800, color: "#ff0036" }}>{formatVnd(19990000)}</div>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <Link
+                      href={buildSpecConfigHref(prod.href, slug)}
+                      style={{
+                        flex: 1,
+                        padding: "9px 8px",
+                        background: "#ff0036",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: "3px",
+                        fontSize: "11.5px",
+                        fontWeight: 800,
+                        textAlign: "center",
+                        textDecoration: "none",
+                      }}
+                    >
+                      CHỌN CẤU HÌNH
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        addLine({ slug, name: prod.name, image: prod.img, price: 19990000, href: prod.href }, 1);
+                        setAddedKey(prod.id);
+                        window.setTimeout(() => setAddedKey((prev) => (prev === prod.id ? null : prev)), 1500);
+                      }}
+                      style={{
+                        flex: 1,
+                        padding: "9px 8px",
+                        background: isAdded ? "#166534" : "#1c1c24",
+                        color: "#fff",
+                        border: `1px solid ${isAdded ? "#22c55e" : "#3a3a46"}`,
+                        borderRadius: "3px",
+                        fontSize: "12px",
+                        fontWeight: 800,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {isAdded ? "✓ ĐÃ THÊM" : "+ GIỎ HÀNG"}
+                    </button>
+                  </div>
+                  <Link href={prod.href} style={{ fontSize: "12px", color: "#ccc", fontWeight: 700, textDecoration: "none" }}>
+                    CHI TIẾT ›
+                  </Link>
+                </div>
               </div>
-              <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 8px", color: "#fff" }}>{prod.name}</h3>
-              <p style={{ fontSize: "12px", color: "#888", lineHeight: "1.5", margin: "0 0 16px", flex: 1 }}>{prod.tagline}</p>
-              <span style={{ fontSize: "13px", color: "#ff0036", fontWeight: 700 }}>Tìm hiểu thêm ›</span>
-            </Link>
-          ))}
+            );
+          })}
         </div>
       </div>
 

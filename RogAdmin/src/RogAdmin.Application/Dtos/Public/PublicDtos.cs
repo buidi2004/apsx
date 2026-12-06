@@ -106,4 +106,13 @@ public class PublicSiteConfigDto
     public PublicPromoBarDto PromoBar { get; set; } = new();
     public PublicJoinRepublicDto JoinRepublic { get; set; } = new();
     public PublicFooterDto Footer { get; set; } = new();
+    public string HomeProductsTitle { get; set; } = string.Empty;
+    public string HomeHighlightsTitle { get; set; } = string.Empty;
+    public string HomeArticlesTitle { get; set; } = string.Empty;
+    public string ChatGreeting { get; set; } = string.Empty;
+    public string TermsOfficialSiteHtml { get; set; } = string.Empty;
+    public string TermsPrivacyHtml { get; set; } = string.Empty;
+    public string NavItemsJson { get; set; } = string.Empty;
+    public string MegaMenuJson { get; set; } = string.Empty;
+    public string GroupOverridesJson { get; set; } = string.Empty;
 }

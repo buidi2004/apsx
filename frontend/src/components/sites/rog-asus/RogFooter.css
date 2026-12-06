@@ -115,14 +115,17 @@
 .rog-ft-watermark-wrap {
   display: flex;
   justify-content: center;
-  margin: 20px 0 0;
-  height: 104px;
-  overflow: hidden;
+  align-items: center;
+  margin: 20px 0 6px;
 }
 .rog-ft-watermark {
-  width: 300px;
-  height: auto;
-  color: var(--rog-red-bright);
+  display: block !important;
+  height: 112px !important;
+  max-height: 112px !important;
+  width: auto !important;
+  max-width: 240px !important;
+  object-fit: contain !important;
+  mix-blend-mode: lighten;
   flex-shrink: 0;
 }
 

@@ -7,14 +7,14 @@ namespace RogAdmin.Application.Interfaces;
 public interface IOrderService
 {
     Task<OrderDto> CreateAsync(CreateOrderRequest request, int? customerId, CancellationToken ct = default);
-    Task<OrderDto?> GetByCodeAsync(string orderCode, CancellationToken ct = default);
+    Task<OrderDto?> GetByCodeAsync(string orderCode, int? customerId = null, CancellationToken ct = default);
     Task<IReadOnlyList<OrderDto>> GetByCustomerAsync(int customerId, CancellationToken ct = default);
     Task<PagedResult<AdminOrderSummaryDto>> GetAdminOrdersAsync(string? search, OrderStatus? status, int page, int pageSize, CancellationToken ct = default);
     Task<AdminOrderDetailDto?> GetAdminOrderDetailAsync(int id, CancellationToken ct = default);
     Task<bool> UpdateOrderStatusAsync(int id, OrderStatus newStatus, string? carrier = null, string? trackingNumber = null, string? internalNotes = null, CancellationToken ct = default);
     Task<bool> UpdateOrderShippingAsync(int id, string? carrier, string? trackingNumber, string? internalNotes, CancellationToken ct = default);
     Task<bool> DeleteOrderAsync(int id, CancellationToken ct = default);
-    Task<bool> CancelAsync(string orderCode, CancellationToken ct = default);
+    Task<bool> CancelAsync(string orderCode, int customerId, CancellationToken ct = default);
 }
 
 public interface ICustomerAuthService

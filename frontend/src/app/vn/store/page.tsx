@@ -7,8 +7,9 @@ import RogNavbar from "@/components/sites/rog-asus/RogNavbar";
 import RogPromoBar from "@/components/sites/rog-asus/RogPromoBar";
 import RogFooter from "@/components/sites/rog-asus/RogFooter";
 import RogChatWidget from "@/components/sites/rog-asus/RogChatWidget";
-import { RogApi } from "@/lib/api-client";
+import { RogApi, type ProductListItemDto, type StockStatusValue } from "@/lib/api-client";
 import { parseVnd, useCart } from "@/lib/cart";
+import { buildSpecConfigHref, buildSpecHref } from "@/components/sites/rog-asus/RogPurchaseBar";
 
 type StoreItem = {
   id: string;
@@ -262,6 +263,35 @@ function mapCategory(categorySlug?: string): { cat: StoreItem["cat"]; catLabel: 
   return { cat: "laptop", catLabel: "Laptop Flagship" };
 }
 
+function isProductInStock(stockStatus: StockStatusValue | undefined | null): boolean {
+  if (typeof stockStatus === "number") {
+    return stockStatus !== 1;
+  }
+  if (typeof stockStatus === "string") {
+    const normalized = stockStatus.trim().toLowerCase();
+    return normalized !== "outofstock" && normalized !== "1";
+  }
+  return true;
+}
+
+function normalizeStorePath(path: string): string {
+  return path.replace(/^\/vn\//, "").replace(/^\/+/, "").replace(/\/+$/, "").toLowerCase();
+}
+
+function matchesStoreItem(item: StoreItem, p: ProductListItemDto): boolean {
+  const itemPath = normalizeStorePath(item.href);
+  const beBasePath = normalizeStorePath(p.basePath || "");
+  const beSlug = normalizeStorePath(p.slug || "");
+
+  if (beBasePath && itemPath === beBasePath) {
+    return true;
+  }
+  if (beSlug && (itemPath === beSlug || itemPath.endsWith(`/${beSlug}`) || item.id.toLowerCase() === beSlug)) {
+    return true;
+  }
+  return false;
+}
+
 export default function StorePage() {
   const { addLine } = useCart();
   const [items, setItems] = useState<StoreItem[]>(STORE_ITEMS);
@@ -273,34 +303,50 @@ export default function StorePage() {
     RogApi.getProducts({ pageSize: 100 })
       .then((res) => {
         if (res && res.items && res.items.length > 0) {
-          const liveItems: StoreItem[] = res.items.map((p) => {
-            const { cat, catLabel } = mapCategory(p.categorySlug);
-            const priceStr =
-              p.price > 0 ? `${p.price.toLocaleString("vi-VN")} ₫` : "Liên hệ";
-            return {
-              id: p.slug,
-              name: p.name,
-              cat,
-              catLabel,
-              price: priceStr,
-              oldPrice: p.oldPrice ? `${p.oldPrice.toLocaleString("vi-VN")} ₫` : undefined,
-              specs: p.tagline || p.modelCode || p.name,
-              img: p.thumbnailUrl || "/sites/rog-asus/img/hot/strix-scar-18.webp",
-              href: p.basePath.startsWith("/vn/") ? p.basePath : `/vn/${p.basePath}`,
-              stock: p.stockStatus !== 1,
-            };
-          });
-
-          // Merge: prioritize live products, keep unique by href or id
           setItems((prev) => {
-            const merged = [...liveItems];
-            const liveHrefs = new Set(liveItems.map((i) => i.href.replace("/vn/", "")));
-            for (const item of prev) {
-              const h = item.href.replace("/vn/", "");
-              if (!liveHrefs.has(h)) {
+            const matchedPrevIndices = new Set<number>();
+            const merged: StoreItem[] = res.items.map((p) => {
+              const matchIdx = prev.findIndex(
+                (item, idx) => !matchedPrevIndices.has(idx) && matchesStoreItem(item, p)
+              );
+
+              if (matchIdx !== -1) {
+                matchedPrevIndices.add(matchIdx);
+                const existing = prev[matchIdx];
+                return {
+                  ...existing,
+                  name: p.name || existing.name,
+                  price: p.price > 0 ? `${p.price.toLocaleString("vi-VN")} ₫` : existing.price,
+                  oldPrice: p.oldPrice && p.oldPrice > 0 ? `${p.oldPrice.toLocaleString("vi-VN")} ₫` : undefined,
+                  specs: p.tagline || p.modelCode || existing.specs,
+                  img: p.thumbnailUrl || existing.img,
+                  stock: isProductInStock(p.stockStatus),
+                };
+              }
+
+              const { cat, catLabel } = mapCategory(p.categorySlug);
+              const cleanPath = (p.basePath || p.slug || "").replace(/^\/+/, "");
+              const href = cleanPath.startsWith("vn/") ? `/${cleanPath}` : `/vn/${cleanPath}`;
+              return {
+                id: p.slug,
+                name: p.name,
+                cat,
+                catLabel,
+                price: p.price > 0 ? `${p.price.toLocaleString("vi-VN")} ₫` : "Liên hệ",
+                oldPrice: p.oldPrice && p.oldPrice > 0 ? `${p.oldPrice.toLocaleString("vi-VN")} ₫` : undefined,
+                specs: p.tagline || p.modelCode || p.name,
+                img: p.thumbnailUrl || "/sites/rog-asus/img/hot/strix-scar-18.webp",
+                href,
+                stock: isProductInStock(p.stockStatus),
+              };
+            });
+
+            prev.forEach((item, idx) => {
+              if (!matchedPrevIndices.has(idx)) {
                 merged.push(item);
               }
-            }
+            });
+
             return merged;
           });
         }
@@ -322,7 +368,7 @@ export default function StorePage() {
                 ...item,
                 price: live.formattedPrice,
                 oldPrice: live.formattedOldPrice || item.oldPrice,
-                stock: live.stockStatus !== 1,
+                stock: isProductInStock(live.stockStatus),
               };
             }
             return item;
@@ -552,60 +598,73 @@ export default function StorePage() {
                   </div>
                 </div>
 
-                <div style={{ padding: "0 20px 24px", display: "flex", gap: "10px" }}>
+                <div style={{ padding: "0 20px 24px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <Link
+                      href={buildSpecConfigHref(item.href, item.id)}
+                      style={{
+                        flex: 1,
+                        padding: "10px",
+                        background: "#ff0036",
+                        color: "#fff",
+                        fontSize: "11.5px",
+                        fontWeight: 800,
+                        textTransform: "uppercase",
+                        textAlign: "center",
+                        textDecoration: "none",
+                        borderRadius: "2px",
+                      }}
+                    >
+                      CHỌN CẤU HÌNH & MUA
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const unitPrice = parseVnd(item.price) || 19990000;
+                        addLine({
+                          slug: item.href.replace(/^\/vn\//, "").replace(/\/+$/, ""),
+                          name: item.name,
+                          image: item.img,
+                          price: unitPrice,
+                          href: item.href,
+                          selectedSpecs: item.specs,
+                        });
+                        setCartNotice(`Đã thêm "${item.name}" vào giỏ hàng.`);
+                        window.setTimeout(() => setCartNotice(null), 2500);
+                      }}
+                      style={{
+                        flex: 1,
+                        padding: "10px",
+                        background: "#1b1b22",
+                        color: "#fff",
+                        fontSize: "12px",
+                        fontWeight: 800,
+                        textTransform: "uppercase",
+                        border: "1px solid #3a3a46",
+                        borderRadius: "2px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      + GIỎ HÀNG
+                    </button>
+                  </div>
                   <Link
-                    href={item.href}
+                    href={buildSpecHref(item.href, item.id)}
                     style={{
-                      flex: 1,
                       textAlign: "center",
-                      padding: "10px",
-                      background: "#1e1e28",
-                      color: "#fff",
-                      fontSize: "12px",
+                      padding: "8px",
+                      background: "transparent",
+                      color: "#ccc",
+                      fontSize: "11px",
                       fontWeight: 700,
                       textTransform: "uppercase",
                       textDecoration: "none",
                       borderRadius: "2px",
-                      border: "1px solid #333",
+                      border: "1px solid #2b2b36",
                     }}
                   >
-                    XEM THÊM & CHI TIẾT
+                    THÔNG SỐ & CHI TIẾT ›
                   </Link>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const unitPrice = parseVnd(item.price);
-                      if (unitPrice <= 0) {
-                        setCartNotice("Sản phẩm này chưa có giá bán. Vui lòng chọn sản phẩm khác.");
-                        window.setTimeout(() => setCartNotice(null), 2500);
-                        return;
-                      }
-                      addLine({
-                        slug: item.href.replace("/vn/", ""),
-                        name: item.name,
-                        image: item.img,
-                        price: unitPrice,
-                        href: item.href,
-                        selectedSpecs: item.specs,
-                      });
-                      setCartNotice(`Đã thêm "${item.name}" vào giỏ hàng.`);
-                      window.setTimeout(() => setCartNotice(null), 2500);
-                    }}
-                    style={{
-                      flex: 1,
-                      padding: "10px",
-                      background: "#ff0036",
-                      color: "#fff",
-                      fontSize: "12px",
-                      fontWeight: 700,
-                      textTransform: "uppercase",
-                      border: "none",
-                      borderRadius: "2px",
-                      cursor: "pointer",
-                    }}
-                  >
-                    MUA NGAY
-                  </button>
                 </div>
               </div>
             ))}

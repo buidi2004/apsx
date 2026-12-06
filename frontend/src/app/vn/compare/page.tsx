@@ -8,7 +8,7 @@ import RogNavbar from "@/components/sites/rog-asus/RogNavbar";
 import RogPromoBar from "@/components/sites/rog-asus/RogPromoBar";
 import RogFooter from "@/components/sites/rog-asus/RogFooter";
 import RogChatWidget from "@/components/sites/rog-asus/RogChatWidget";
-import { RogApi } from "@/lib/api-client";
+import { RogApi, type ProductSpecDto } from "@/lib/api-client";
 import allProductsIndexRaw from "@/components/sites/rog-asus/universal/all-products-search-index.json";
 
 type IndexProductItem = {
@@ -25,6 +25,7 @@ type IndexProductItem = {
 type CompareProduct = {
   id: string;
   partNo?: string;
+  beSlug?: string;
   name: string;
   img: string;
   segment: string;
@@ -119,6 +120,11 @@ const COMPARE_DATABASE: Record<string, CompareProduct> = {
 
 function parseRawSpecField(bullets: string[], regex: RegExp): string {
   return bullets.find((b) => regex.test(b)) || "—";
+}
+
+function findBeSpec(specs: ProductSpecDto[], regex: RegExp): string | null {
+  const match = specs.find((s) => regex.test(s.key) || regex.test(s.group));
+  return match?.value?.trim() ? match.value.trim() : null;
 }
 
 function buildCatalogDatabase(): Record<string, CompareProduct> {
@@ -240,14 +246,42 @@ function CompareContent() {
   useEffect(() => {
     RogApi.getProducts({ pageSize: 100 })
       .then((res) => {
-        if (res?.items?.length) {
-          const beEntries: Record<string, CompareProduct> = {};
+        if (!res?.items?.length) return;
+        setDb((prev) => {
+          const next = { ...prev };
           for (const p of res.items) {
-            if (!db[p.slug]) {
-              beEntries[p.slug] = {
+            const livePrice = p.price > 0 ? `${p.price.toLocaleString("vi-VN")} ₫` : null;
+            const liveImg = p.thumbnailUrl && p.thumbnailUrl.trim() ? p.thumbnailUrl : null;
+            const slugLower = p.slug.toLowerCase();
+            const modelLower = p.modelCode?.toLowerCase() || "";
+            const nameLower = p.name.toLowerCase();
+
+            const matchedKeys = Object.keys(next).filter((k) => {
+              const v = next[k];
+              return (
+                k.toLowerCase() === slugLower ||
+                (modelLower && v.partNo?.toLowerCase() === modelLower) ||
+                v.href.toLowerCase().endsWith(`/${slugLower}`) ||
+                v.name.toLowerCase() === nameLower
+              );
+            });
+
+            if (matchedKeys.length > 0) {
+              for (const k of matchedKeys) {
+                next[k] = {
+                  ...next[k],
+                  beSlug: p.slug,
+                  img: liveImg ?? next[k].img,
+                  price: livePrice ?? next[k].price,
+                };
+              }
+            } else {
+              next[p.slug] = {
                 id: p.slug,
+                partNo: p.modelCode || undefined,
+                beSlug: p.slug,
                 name: p.name,
-                img: p.thumbnailUrl || "/sites/rog-asus/img/detail/scar18-kv.webp",
+                img: liveImg ?? "/sites/rog-asus/img/detail/scar18-kv.webp",
                 segment: p.tagline || "Sản phẩm Gaming ROG",
                 cpu: "Intel® / AMD Ryzen™",
                 gpu: "NVIDIA® GeForce RTX™",
@@ -259,18 +293,100 @@ function CompareContent() {
                 cooling: "ROG Intelligent Cooling",
                 battery: "—",
                 rawSpecs: [],
-                price: p.price > 0 ? `${p.price.toLocaleString("vi-VN")} ₫` : "Liên hệ",
-                href: p.basePath.startsWith("/vn/") ? p.basePath : `/vn/${p.basePath}`,
+                price: livePrice ?? "Liên hệ",
+                href: (p.basePath || "").startsWith("/vn/") ? p.basePath : `/vn/${p.basePath || p.slug}`,
               };
             }
           }
-          if (Object.keys(beEntries).length > 0) {
-            setDb((prev) => ({ ...prev, ...beEntries }));
-          }
-        }
+          return next;
+        });
       })
       .catch(() => {});
   }, []);
+
+  const selectedSlugsKey = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          slots
+            .map((key) => db[key]?.beSlug)
+            .filter((slug): slug is string => Boolean(slug))
+        )
+      ).join(","),
+    [slots, db]
+  );
+
+  useEffect(() => {
+    if (!selectedSlugsKey) return;
+    const slugs = selectedSlugsKey.split(",");
+    let cancelled = false;
+    RogApi.compareProducts(slugs)
+      .then((matrix) => {
+        if (cancelled || !matrix?.products?.length) return;
+        setDb((prev) => {
+          const next = { ...prev };
+          for (const prod of matrix.products) {
+            const specs = prod.specs || [];
+            const livePrice = prod.price > 0 ? `${prod.price.toLocaleString("vi-VN")} ₫` : null;
+            const liveImg = prod.thumbnailUrl && prod.thumbnailUrl.trim() ? prod.thumbnailUrl : null;
+            const matchedKeys = Object.keys(next).filter(
+              (k) => k === prod.slug || next[k].beSlug === prod.slug
+            );
+            const targetKeys = matchedKeys.length > 0 ? matchedKeys : [prod.slug];
+
+            const cpu = findBeSpec(specs, /cpu|vi xử lý|processor|bộ xử lý/i);
+            const gpu = findBeSpec(specs, /gpu|đồ họa|graphics|vga|card/i);
+            const display = findBeSpec(specs, /màn hình|display|screen|panel/i);
+            const ram = findBeSpec(specs, /\bram\b|bộ nhớ|memory/i);
+            const storage = findBeSpec(specs, /ổ cứng|\bssd\b|storage|lưu trữ|nvme/i);
+            const weight = findBeSpec(specs, /trọng lượng|weight|khối lượng/i);
+            const thickness = findBeSpec(specs, /độ mỏng|thickness|kích thước|dimension/i);
+            const cooling = findBeSpec(specs, /tản nhiệt|cooling|quạt|fan/i);
+            const battery = findBeSpec(specs, /\bpin\b|battery|nguồn|adapter|sạc/i);
+
+            const hasStructuredMatch = Boolean(
+              cpu || gpu || display || ram || storage || weight || thickness || cooling || battery
+            );
+
+            for (const key of targetKeys) {
+              const existing = next[key];
+              next[key] = {
+                id: existing?.id || prod.slug,
+                partNo: existing?.partNo || prod.modelCode || undefined,
+                beSlug: prod.slug,
+                name: existing?.name || prod.name,
+                img: liveImg ?? existing?.img ?? "/sites/rog-asus/img/detail/scar18-kv.webp",
+                segment: prod.tagline || existing?.segment || "Sản phẩm Gaming ROG",
+                cpu: cpu || existing?.cpu || "—",
+                gpu: gpu || existing?.gpu || "—",
+                display: display || existing?.display || "—",
+                ram: ram || existing?.ram || "—",
+                storage: storage || existing?.storage || "—",
+                weight: weight || existing?.weight || "—",
+                thickness: thickness || existing?.thickness || "—",
+                cooling: cooling || existing?.cooling || "—",
+                battery: battery || existing?.battery || "—",
+                rawSpecs:
+                  !hasStructuredMatch && specs.length > 0
+                    ? specs.map((s) => (s.key ? `${s.key}: ${s.value}` : s.value))
+                    : existing?.rawSpecs || [],
+                price: livePrice ?? existing?.price ?? "Liên hệ",
+                href:
+                  existing?.href ||
+                  ((prod.basePath || "").startsWith("/vn/")
+                    ? prod.basePath
+                    : `/vn/${prod.basePath || prod.slug}`),
+              };
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedSlugsKey]);
 
   const selectedProducts = slots.map((key) => db[key] || COMPARE_DATABASE[key] || FALLBACK_PRODUCT);
   const hasRawSpecsMode = selectedProducts.some((p) => p.rawSpecs.length > 0);

@@ -70,7 +70,7 @@ export default async function InnovationsPage() {
   let items = INNOVATIONS;
   try {
     const live = await RogApi.getInnovations();
-    if (live && live.length > 0) {
+    if (Array.isArray(live)) {
       items = live.map((i) => {
         let highlights: string[] = [];
         try {

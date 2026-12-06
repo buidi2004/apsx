@@ -17,9 +17,43 @@ type SearchEntry = {
   title: string;
   desc: string;
   href: string;
+  slug?: string;
   badge?: string;
   img?: string;
 };
+
+function normalizeHref(href: string): string {
+  const trimmed = href.trim().replace(/\/+$/, "").toLowerCase();
+  if (!trimmed) return "";
+  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+}
+
+function extractSlug(href: string): string {
+  const clean = normalizeHref(href);
+  const idx = clean.lastIndexOf("/");
+  return idx >= 0 ? clean.slice(idx + 1) : clean;
+}
+
+function mergeEntriesWithPriority(live: SearchEntry[], fallback: SearchEntry[]): SearchEntry[] {
+  const merged: SearchEntry[] = [];
+  const seenHrefs = new Set<string>();
+  const seenSlugs = new Set<string>();
+
+  const addIfUnique = (entry: SearchEntry) => {
+    const normHref = normalizeHref(entry.href);
+    const slug = (entry.slug || extractSlug(entry.href)).trim().toLowerCase();
+    if ((normHref && seenHrefs.has(normHref)) || (slug && seenSlugs.has(slug))) {
+      return;
+    }
+    if (normHref) seenHrefs.add(normHref);
+    if (slug) seenSlugs.add(slug);
+    merged.push(entry);
+  };
+
+  for (const item of live) addIfUnique(item);
+  for (const item of fallback) addIfUnique(item);
+  return merged;
+}
 
 const BASE_PRODUCTS: SearchEntry[] = [
   {
@@ -240,78 +274,101 @@ export default function SearchPage() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     const timer = setTimeout(() => {
-      if (!query.trim()) {
-        setBeProducts([]);
-        return;
-      }
-      RogApi.getProducts({ search: query.trim(), pageSize: 40 }).then((res) => {
-        if (res && res.items && res.items.length > 0) {
-          const mapped: SearchEntry[] = res.items.map((p) => {
-            const priceText = p.price > 0 ? `${(p.price / 1000000).toLocaleString("vi-VN")} TRIỆU` : "ROG";
-            return {
-              type: "product" as const,
-              typeLabel: "SẢN PHẨM",
-              title: p.name,
-              desc: p.tagline || `Sản phẩm chính hãng ROG — ${p.modelCode}`,
-              href: p.basePath,
-              badge: p.isHot ? "HOT" : priceText,
-              img: p.thumbnailUrl,
-            };
-          });
-          setBeProducts(mapped);
-        } else {
-          setBeProducts([]);
-        }
-      });
+      const trimmed = query.trim();
+      RogApi.getProducts({
+        ...(trimmed ? { search: trimmed } : {}),
+        pageSize: 100,
+      })
+        .then((res) => {
+          if (cancelled) return;
+          if (res && Array.isArray(res.items) && res.items.length > 0) {
+            const mapped: SearchEntry[] = res.items.map((p) => {
+              const priceText =
+                p.price > 0
+                  ? `${(p.price / 1000000).toLocaleString("vi-VN")} TRIỆU`
+                  : p.isHot
+                    ? "HOT"
+                    : "ROG";
+              const href = p.basePath
+                ? p.basePath.startsWith("/")
+                  ? p.basePath
+                  : `/${p.basePath}`
+                : `/vn/products/${p.slug}`;
+              return {
+                type: "product" as const,
+                typeLabel: "SẢN PHẨM",
+                title: p.name,
+                desc: p.tagline || `Sản phẩm chính hãng ROG — ${p.modelCode}`,
+                href,
+                slug: p.slug,
+                badge: priceText,
+                img: p.thumbnailUrl,
+              };
+            });
+            setBeProducts(mapped);
+          } else {
+            setBeProducts([]);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setBeProducts([]);
+        });
     }, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [query]);
 
   const [liveArticles, setLiveArticles] = useState<SearchEntry[]>([]);
 
   useEffect(() => {
-    RogApi.getArticles("listing")
-      .then((items) => {
-        if (items && items.length > 0) {
-          const mapped: SearchEntry[] = items.map((a) => {
-            const rawHref = a.href || "";
-            const cleanHref = rawHref
-              ? rawHref.replace(/^https?:\/\/rog\.asus\.com/, "").replace(/\/+$/, "")
-              : `/vn/articles/${a.id || ""}`;
-            const href = cleanHref.startsWith("/") ? cleanHref : `/${cleanHref}`;
-            return {
-              type: "article" as const,
-              typeLabel: "BÀI VIẾT",
-              title: a.title,
-              desc: a.excerpt || "Tin tức & bài viết ROG",
-              href,
-              img: a.img,
-            };
-          });
-          setLiveArticles(mapped);
-        }
-      })
-      .catch(() => {});
+    let cancelled = false;
+    Promise.allSettled([
+      RogApi.getArticles("listing"),
+      RogApi.getArticles("highlights"),
+    ]).then((settled) => {
+      if (cancelled) return;
+      const allItems = settled.flatMap((r) =>
+        r.status === "fulfilled" && Array.isArray(r.value) ? r.value : []
+      );
+      if (allItems.length > 0) {
+        const mapped: SearchEntry[] = allItems.map((a) => {
+          const rawHref = a.href || "";
+          const cleanHref = rawHref
+            ? rawHref.replace(/^https?:\/\/rog\.asus\.com/, "").replace(/\/+$/, "")
+            : `/vn/articles/${a.id || ""}`;
+          const href = cleanHref.startsWith("/") ? cleanHref : `/${cleanHref}`;
+          return {
+            type: "article" as const,
+            typeLabel: "BÀI VIẾT",
+            title: a.title,
+            desc: a.excerpt || "Tin tức & bài viết ROG",
+            href,
+            img: a.img,
+          };
+        });
+        setLiveArticles(mapped);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const articleEntries: SearchEntry[] = useMemo(() => {
-    const map = new Map<string, SearchEntry>();
-    for (const a of Object.values(ARTICLES_DATABASE)) {
-      const href = `/vn/articles/${a.slug}`;
-      map.set(href, {
-        type: "article" as const,
-        typeLabel: "BÀI VIẾT",
-        title: a.title,
-        desc: a.lead,
-        href,
-        img: a.image,
-      });
-    }
-    for (const live of liveArticles) {
-      map.set(live.href, live);
-    }
-    return Array.from(map.values());
+    const staticArticles: SearchEntry[] = Object.values(ARTICLES_DATABASE).map((a) => ({
+      type: "article" as const,
+      typeLabel: "BÀI VIẾT",
+      title: a.title,
+      desc: a.lead,
+      href: `/vn/articles/${a.slug}`,
+      slug: a.slug,
+      img: a.image,
+    }));
+    return mergeEntriesWithPriority(liveArticles, staticArticles);
   }, [liveArticles]);
 
   const indexedProducts = useMemo<SearchEntry[]>(() => {
@@ -327,8 +384,11 @@ export default function SearchPage() {
   }, []);
 
   const allEntries = useMemo(() => {
-    const productsToUse = beProducts.length > 0 ? beProducts : [...indexedProducts, ...BASE_PRODUCTS];
-    return [...productsToUse, ...articleEntries];
+    const mergedProducts = mergeEntriesWithPriority(beProducts, [
+      ...BASE_PRODUCTS,
+      ...indexedProducts,
+    ]);
+    return [...mergedProducts, ...articleEntries];
   }, [beProducts, indexedProducts, articleEntries]);
 
   const results = useMemo(() => {

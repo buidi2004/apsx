@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useCart } from "@/lib/cart";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 import "../RogProductDetail.css";
 
 export interface GalleryItem {
@@ -40,26 +40,13 @@ export default function RogProductGallery({
   images,
 }: RogProductGalleryProps) {
   const router = useRouter();
-  const { addLine } = useCart();
   const [activeCategory, setActiveCategory] = useState<string>("all");
   const [lightboxImg, setLightboxImg] = useState<GalleryItem | null>(null);
 
   const cleanSlug = basePath.replace(/^\/vn\//, "");
 
   const handleBuyNow = () => {
-    let numericPrice = 0;
-    if (price) {
-      const parsed = parseInt(price.replace(/[^0-9]/g, ""), 10);
-      if (!isNaN(parsed)) numericPrice = parsed;
-    }
-    addLine({
-      slug: cleanSlug,
-      name: productName,
-      image: thumbImg || images[0]?.src || "/sites/rog-asus/img/hot/strix-scar-18.webp",
-      price: numericPrice,
-      href: basePath,
-    });
-    router.push("/vn/checkout");
+    router.push(buildSpecConfigHref(basePath, cleanSlug));
   };
 
   const filteredImages =

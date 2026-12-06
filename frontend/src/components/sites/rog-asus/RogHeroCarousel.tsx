@@ -12,44 +12,53 @@ type HeroSlide = {
   href: string;
 };
 
+const HERO_FALLBACK_IMG = "/sites/rog-asus/img/hero/strix-scar-18.webp";
+
 const SLIDES: HeroSlide[] = [
   {
-    desktop: "https://dlcdnwebimgs.asus.com/gain/D586634C-6408-46BF-BB4B-AF06EDBF59BD/fwebp",
-    mobile: "https://dlcdnwebimgs.asus.com/gain/99F76FA2-7E44-4CA8-9284-5EC89ED2E33C/fwebp",
-    alt: "ROG GAMESCOM",
-    href: "https://rog.asus.com/microsite/gamescom/",
-  },
-  {
-    desktop: "https://dlcdnwebimgs.asus.com/gain/F894F260-5564-43AF-A33C-049D990D95F3/fwebp",
-    mobile: "https://dlcdnwebimgs.asus.com/gain/9C20B34F-F2CF-4436-B9F2-3AFF10845635/fwebp",
-    alt: "Mua laptop ROG nhận Google AI",
-    href: "https://www.asus.com/vn/content/asus-googleai",
-  },
-  {
-    desktop: "https://dlcdnwebimgs.asus.com/gain/7125B6F2-51B8-4BF8-AA63-3FED8B16C987/fwebp",
-    mobile: "https://dlcdnwebimgs.asus.com/gain/EB6F5BAB-F386-4D5F-B97A-DE8D695F3AD7/fwebp",
+    desktop: "/sites/rog-asus/img/hero/control-resonant.webp",
+    mobile: "/sites/rog-asus/img/hero/control-resonant.webp",
     alt: "SỞ HỮU ROG & TUF GAMING RTX 50 SERIES – NHẬN NGAY TỰA GAME CONTROL RESONANT",
     href: "/vn/events",
   },
   {
-    desktop: "https://dlcdnwebimgs.asus.com/gain/26203F8D-C9A9-488F-A58E-7DFDCB2F86BF/fwebp",
-    mobile: "https://dlcdnwebimgs.asus.com/gain/840648D0-F438-4808-89B6-4D0FCE7981F5/fwebp",
+    desktop: "/sites/rog-asus/img/hero/gamescom.webp",
+    mobile: "/sites/rog-asus/img/hero/gamescom.webp",
+    alt: "ROG GAMESCOM",
+    href: "https://rog.asus.com/microsite/gamescom/",
+  },
+  {
+    desktop: "/sites/rog-asus/img/hero/google-ai.webp",
+    mobile: "/sites/rog-asus/img/hero/google-ai.webp",
+    alt: "Mua laptop ROG nhận Google AI",
+    href: "https://www.asus.com/vn/content/asus-googleai",
+  },
+  {
+    desktop: "/sites/rog-asus/img/hero/strix-scar-18.webp",
+    mobile: "/sites/rog-asus/img/hero/strix-scar-18.webp",
     alt: "ROG Strix Scar 18 2026",
     href: "/vn/laptops/rog-strix/rog-strix-scar-18-2026",
   },
   {
-    desktop: "https://dlcdnwebimgs.asus.com/gain/E8231247-2233-4821-8164-EAF843B875A2/fwebp",
-    mobile: "https://dlcdnwebimgs.asus.com/gain/41BB5A2E-D630-488E-A40D-AFD684F77B25/fwebp",
-    alt: "ROG Zephyru DUO 2026, laptop gaming 2 màn hình 16\" đầu tiên trên thế giới.",
+    desktop: "/sites/rog-asus/img/hero/zephyrus-duo.webp",
+    mobile: "/sites/rog-asus/img/hero/zephyrus-duo.webp",
+    alt: "ROG Zephyrus DUO 2026, laptop gaming 2 màn hình 16\" đầu tiên trên thế giới.",
     href: "/vn/laptops/rog-zephyrus/rog-zephyrus-duo-2026",
   },
   {
-    desktop: "https://dlcdnwebimgs.asus.com/gain/BCC7AF59-1775-4DCD-942E-D08A181DC702/fwebp",
-    mobile: "https://dlcdnwebimgs.asus.com/gain/63C21BAF-D0EA-45BD-AD91-EC7914CCB423/w430/fwebp",
+    desktop: "/sites/rog-asus/img/hero/zephyrus-g14.webp",
+    mobile: "/sites/rog-asus/img/hero/zephyrus-g14.webp",
     alt: "ROG Zephyrus G14 2026 GU405",
     href: "/vn/laptops/rog-zephyrus-series",
   },
 ];
+
+function normalizeMediaSrc(raw?: string | null): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  if (s.startsWith("http://") || s.startsWith("https://") || s.startsWith("/")) return s;
+  return `/${s}`;
+}
 
 const INTERVAL_MS = 5000;
 
@@ -60,27 +69,33 @@ export default function RogHeroCarousel() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    RogApi.getHeroSlides().then((data) => {
-      if (data && data.length > 0) {
-        const mapped = data
-          .map((d, idx): HeroSlide | null => {
-            if (!d.src && !d.desktop && !d.mobile) return null;
-            const fallback = SLIDES[idx] || SLIDES[0];
-            const rawHref = d.href && d.href !== "#" ? d.href : fallback.href;
-            const cleanHref = rawHref.startsWith("https://rog.asus.com/vn/")
-              ? rawHref.replace("https://rog.asus.com", "").replace(/\/+$/, "")
-              : rawHref;
-            return {
-              desktop: d.desktop || d.src || fallback.desktop,
-              mobile: d.mobile || d.src || fallback.mobile,
-              alt: d.alt || fallback.alt,
-              href: cleanHref,
-            };
-          })
-          .filter((item): item is HeroSlide => item !== null);
-        setSlides(mapped);
-      }
-    });
+    RogApi.getHeroSlides()
+      .then((data) => {
+        if (Array.isArray(data)) {
+          const mapped = data
+            .map((d): HeroSlide | null => {
+              const desktopImg = normalizeMediaSrc(d.desktop || d.src || d.mobile);
+              const mobileImg = normalizeMediaSrc(d.mobile || d.desktop || d.src) || desktopImg;
+              if (!desktopImg) return null;
+              const rawHref = d.href && d.href !== "#" ? d.href.trim() : "/vn";
+              const cleanHref = rawHref.startsWith("https://rog.asus.com/vn/")
+                ? rawHref.replace("https://rog.asus.com", "").replace(/\/+$/, "") || "/vn"
+                : rawHref;
+              return {
+                desktop: desktopImg,
+                mobile: mobileImg,
+                alt: d.alt || "ROG ASUS Banner",
+                href: cleanHref,
+              };
+            })
+            .filter((item): item is HeroSlide => item !== null);
+          if (mapped.length > 0) {
+            setSlides(mapped);
+            setActive(0);
+          }
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const totalSlides = slides.length || 1;
@@ -100,31 +115,74 @@ export default function RogHeroCarousel() {
   }, [playing, startTimer]);
 
   const goTo = (i: number) => {
-    setActive(i % totalSlides);
+    setActive((i + totalSlides) % totalSlides);
     if (playing) startTimer();
   };
 
+  if (slides.length === 0) return null;
+
   return (
     <section className="rog-hero" aria-label="Banner khuyến mãi">
-      {slides.map((slide, i) => (
-        <Link
-          key={`${slide.desktop}-${i}`}
-          className={`rog-hero-slide${i === active ? " rog-hero-slide-active" : ""}`}
-          href={slide.href}
-          aria-hidden={i !== active}
-          tabIndex={i === active ? 0 : -1}
-        >
-          <picture>
-            <source media="(max-width: 768px)" srcSet={slide.mobile} />
-            <img
-              src={slide.desktop}
-              alt={slide.alt}
-              loading={i === 0 ? "eager" : "lazy"}
-              draggable={false}
-            />
-          </picture>
-        </Link>
-      ))}
+      {slides.map((slide, i) => {
+        const isExternal = /^https?:\/\//i.test(slide.href);
+        return (
+          <Link
+            key={`${slide.desktop}-${i}`}
+            className={`rog-hero-slide${i === active ? " rog-hero-slide-active" : ""}`}
+            href={slide.href}
+            target={isExternal ? "_blank" : undefined}
+            rel={isExternal ? "noopener noreferrer" : undefined}
+            aria-hidden={i !== active}
+            tabIndex={i === active ? 0 : -1}
+          >
+            <picture style={{ display: "block", width: "100%", height: "auto" }}>
+              <source media="(max-width: 768px)" srcSet={slide.mobile} />
+              <img
+                src={slide.desktop}
+                alt={slide.alt}
+                loading={i === 0 ? "eager" : "lazy"}
+                draggable={false}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  height: "auto",
+                  maxHeight: "82vh",
+                  objectFit: "contain",
+                  objectPosition: "center",
+                  background: "#000",
+                }}
+                onError={(e) => {
+                  const imgEl = e.currentTarget;
+                  if (imgEl.dataset.fallbackApplied === "1") return;
+                  imgEl.dataset.fallbackApplied = "1";
+                  imgEl.src = HERO_FALLBACK_IMG;
+                }}
+              />
+            </picture>
+          </Link>
+        );
+      })}
+
+      {totalSlides > 1 && (
+        <>
+          <button
+            type="button"
+            className="rog-hero-nav rog-hero-prev"
+            aria-label="Banner trước"
+            onClick={() => goTo(active - 1)}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            className="rog-hero-nav rog-hero-next"
+            aria-label="Banner tiếp theo"
+            onClick={() => goTo(active + 1)}
+          >
+            ›
+          </button>
+        </>
+      )}
 
       <div className="rog-hero-indicators">
         {slides.map((slide, i) => (

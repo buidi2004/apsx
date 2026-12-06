@@ -13,10 +13,27 @@ public class OrderService(
     IRepository<Product> productRepo,
     IRepository<ProductPrice> priceRepo,
     IRepository<Coupon> couponRepo,
+    IRepository<Customer> customerRepo,
+    IRepository<CartItem> cartItemRepo,
     IUnitOfWork unitOfWork) : IOrderService
 {
     public async Task<OrderDto> CreateAsync(CreateOrderRequest request, int? customerId, CancellationToken ct = default)
     {
+        if (!customerId.HasValue)
+        {
+            throw AppException.Unauthorized("Vui lòng đăng nhập hoặc đăng ký thành viên ROG Elite trước khi đặt hàng.");
+        }
+
+        var customer = await customerRepo.GetByIdAsync(customerId.Value, ct);
+        if (customer is null)
+        {
+            throw AppException.Unauthorized("Tài khoản khách hàng không tồn tại.");
+        }
+        if (!customer.IsActive)
+        {
+            throw new AppException("Tài khoản thành viên của bạn đang tạm khóa, vui lòng liên hệ quản trị viên.", 403);
+        }
+
         if (request.Items is null || request.Items.Count == 0)
         {
             throw AppException.BadRequest("Giỏ hàng đang trống.");
@@ -26,13 +43,17 @@ public class OrderService(
             throw AppException.BadRequest("Một đơn hàng chỉ được tối đa 20 sản phẩm.");
         }
 
+        var resolvedName = string.IsNullOrWhiteSpace(request.CustomerName) ? customer.FullName : request.CustomerName.Trim();
+        var resolvedEmail = string.IsNullOrWhiteSpace(request.Email) ? customer.Email : request.Email.Trim().ToLowerInvariant();
+        var resolvedPhone = string.IsNullOrWhiteSpace(request.Phone) ? customer.PhoneNumber : request.Phone.Trim();
+
         var order = new Order
         {
             OrderCode = await GenerateOrderCodeAsync(ct),
-            CustomerId = customerId,
-            CustomerName = request.CustomerName.Trim(),
-            Email = request.Email.Trim().ToLowerInvariant(),
-            Phone = request.Phone.Trim(),
+            CustomerId = customer.Id,
+            CustomerName = resolvedName,
+            Email = resolvedEmail,
+            Phone = resolvedPhone,
             Address = request.Address.Trim(),
             Note = request.Note?.Trim() ?? string.Empty,
             Status = OrderStatus.Pending,
@@ -56,7 +77,7 @@ public class OrderService(
             {
                 productId = product.Id;
                 productName = product.Name;
-                unitPrice = (long)(product.Price?.Price ?? 0);
+                unitPrice = (long)(product.Price?.Price ?? 0) + CalculateOptionSurcharge(line.SelectedSpecs);
             }
             else
             {
@@ -152,13 +173,20 @@ public class OrderService(
             }
         }
 
+        // Xóa giỏ hàng lưu trên DB của thành viên sau khi đặt hàng thành công
+        var dbCartItems = await cartItemRepo.FindAsync(ci => ci.CustomerId == customer.Id, ct);
+        foreach (var ci in dbCartItems)
+        {
+            cartItemRepo.Remove(ci);
+        }
+
         await orderRepo.AddAsync(order, ct);
         await unitOfWork.SaveChangesAsync(ct);
 
         return ToDto(order);
     }
 
-    public async Task<OrderDto?> GetByCodeAsync(string orderCode, CancellationToken ct = default)
+    public async Task<OrderDto?> GetByCodeAsync(string orderCode, int? customerId = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(orderCode))
         {
@@ -171,7 +199,13 @@ public class OrderService(
             .Include(o => o.Items)
             .FirstOrDefaultAsync(o => o.OrderCode == code, ct);
 
-        return order is null ? null : ToDto(order);
+        if (order is null) return null;
+        if (customerId.HasValue && order.CustomerId != customerId.Value)
+        {
+            return null;
+        }
+
+        return ToDto(order);
     }
 
     public async Task<IReadOnlyList<OrderDto>> GetByCustomerAsync(int customerId, CancellationToken ct = default)
@@ -296,14 +330,40 @@ public class OrderService(
         string? internalNotes = null,
         CancellationToken ct = default)
     {
-        var order = await orderRepo.GetByIdAsync(id, ct);
+        var order = await orderRepo.Query()
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == id, ct);
         if (order is null) return false;
 
+        var previousStatus = order.Status;
         order.Status = newStatus;
         if (!string.IsNullOrWhiteSpace(carrier)) order.ShippingCarrier = carrier.Trim();
         if (!string.IsNullOrWhiteSpace(trackingNumber)) order.TrackingNumber = trackingNumber.Trim();
         if (internalNotes != null) order.InternalNotes = internalNotes.Trim();
         order.UpdatedAt = DateTime.UtcNow;
+
+        if (previousStatus != OrderStatus.Cancelled && newStatus == OrderStatus.Cancelled)
+        {
+            await RestoreInventoryAsync(order.Items, ct);
+        }
+
+        if (previousStatus != OrderStatus.Completed && newStatus == OrderStatus.Completed && order.CustomerId.HasValue)
+        {
+            var customer = await customerRepo.GetByIdAsync(order.CustomerId.Value, ct);
+            if (customer is not null)
+            {
+                var earnedPoints = (int)Math.Max(10, Math.Min(5000, order.Total / 1_000_000L * 10));
+                customer.Points += earnedPoints;
+                customer.Tier = customer.Points >= 5000
+                    ? CustomerTier.Champion
+                    : customer.Points >= 2000
+                        ? CustomerTier.Master
+                        : CustomerTier.Elite;
+                customer.UpdatedAt = DateTime.UtcNow;
+                customerRepo.Update(customer);
+            }
+        }
+
         orderRepo.Update(order);
         await unitOfWork.SaveChangesAsync(ct);
         return true;
@@ -338,18 +398,39 @@ public class OrderService(
         return true;
     }
 
-    public async Task<bool> CancelAsync(string orderCode, CancellationToken ct = default)
+    public async Task<bool> CancelAsync(string orderCode, int customerId, CancellationToken ct = default)
     {
+        var code = orderCode.Trim().ToUpperInvariant();
         var order = await orderRepo.Query()
-            .FirstOrDefaultAsync(o => o.OrderCode == orderCode, ct);
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.OrderCode == code && o.CustomerId == customerId, ct);
         if (order is null) return false;
         if (order.Status != OrderStatus.Pending) return false;
 
         order.Status = OrderStatus.Cancelled;
         order.UpdatedAt = DateTime.UtcNow;
+        await RestoreInventoryAsync(order.Items, ct);
         orderRepo.Update(order);
         await unitOfWork.SaveChangesAsync(ct);
         return true;
+    }
+
+    private async Task RestoreInventoryAsync(IEnumerable<OrderItem> items, CancellationToken ct)
+    {
+        foreach (var item in items)
+        {
+            if (!item.ProductId.HasValue) continue;
+            var pr = await priceRepo.Query().FirstOrDefaultAsync(p => p.ProductId == item.ProductId.Value, ct);
+            if (pr is not null)
+            {
+                pr.StockQuantity += item.Quantity;
+                if (pr.StockQuantity > 0 && pr.StockStatus == StockStatus.OutOfStock)
+                {
+                    pr.StockStatus = StockStatus.InStock;
+                }
+                priceRepo.Update(pr);
+            }
+        }
     }
 
     private async Task<string> GenerateOrderCodeAsync(CancellationToken ct)
@@ -406,6 +487,16 @@ public class OrderService(
         order.TrackingNumber ?? "",
         order.CouponCode,
         order.DiscountAmount);
+
+    private static long CalculateOptionSurcharge(string? selectedSpecs)
+    {
+        if (string.IsNullOrWhiteSpace(selectedSpecs)) return 0;
+        long extra = 0;
+        if (selectedSpecs.Contains("Nâng cấp +32GB DDR5 RAM", StringComparison.OrdinalIgnoreCase)) extra += 3_500_000;
+        if (selectedSpecs.Contains("Nâng cấp +2TB PCIe Gen5 SSD", StringComparison.OrdinalIgnoreCase)) extra += 4_900_000;
+        if (selectedSpecs.Contains("Gói Bảo Hành VIP ROG Care +1 Năm", StringComparison.OrdinalIgnoreCase)) extra += 2_490_000;
+        return extra;
+    }
 
     private static string StatusText(OrderStatus status) => status switch
     {

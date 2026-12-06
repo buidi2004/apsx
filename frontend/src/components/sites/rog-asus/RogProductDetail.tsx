@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/cart";
 import { RogApi, type PublicReviewDto } from "@/lib/api-client";
+import { RogInlineConfigurator, buildSpecConfigHref } from "./RogPurchaseBar";
 import RogProductAwards from "@/components/sites/rog-asus/universal/RogProductAwards";
 import "./RogProductDetail.css";
 import {
@@ -1443,6 +1444,8 @@ export default function RogProductDetail({
           if (detail.name) updated.name = detail.name;
           if (detail.modelCode) updated.modelCode = detail.modelCode;
           if (detail.tagline) updated.tagline = detail.tagline;
+          if (detail.thumbnailUrl) updated.thumbImg = detail.thumbnailUrl;
+          if (detail.keyVisualUrl) updated.kv = detail.keyVisualUrl;
           if (detail.price) {
             updated.price = `${detail.price.toLocaleString("vi-VN")} ₫`;
             setLivePrice(updated.price);
@@ -1506,8 +1509,11 @@ export default function RogProductDetail({
   };
 
   const handleBuyNow = () => {
-    handleAddToCart();
-    router.push("/vn/checkout");
+    if (mode === "spec") {
+      document.getElementById("chon-cau-hinh")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    router.push(buildSpecConfigHref(p.basePath, cleanSlug));
   };
 
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -1629,6 +1635,13 @@ export default function RogProductDetail({
             >
               MUA NGAY
             </button>
+            <Link
+              href={mode === "spec" ? "#chon-cau-hinh" : buildSpecConfigHref(p.basePath, cleanSlug)}
+              className="rog-pd-buy-btn"
+              style={{ background: "#1c1c28", border: "1px solid #444", cursor: "pointer", padding: "8px 12px", textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+            >
+              ⚙ CHỌN CẤU HÌNH
+            </Link>
             <button
               type="button"
               aria-label="Toggle mobile menu"
@@ -1749,6 +1762,21 @@ export default function RogProductDetail({
               </div>
             )}
           </section>
+
+          {/* Full-page Inline Configurator (No popup) */}
+          <RogInlineConfigurator
+            product={{
+              slug: cleanSlug,
+              name: p.name,
+              image: p.thumbImg || p.kv,
+              price: unitPriceNum || parseInt((livePrice || "").replace(/[^0-9]/g, ""), 10) || 0,
+              href: p.basePath,
+              modelCode: p.modelCode,
+              tagline: p.tagline,
+            }}
+            overviewHref={p.basePath}
+            showQuickLinks={false}
+          />
 
           {/* Quick-Jump Anchors & Print Toolbar */}
           <div className="rog-spec-toolbar">

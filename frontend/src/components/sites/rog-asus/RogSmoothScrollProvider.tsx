@@ -25,8 +25,13 @@ export default function RogSmoothScrollProvider({
 }) {
   const lenisRef = useRef<Lenis | null>(null);
   const pathname = usePathname();
+  const isAdminRoute = pathname?.startsWith("/admin") ?? false;
 
   useEffect(() => {
+    if (isAdminRoute) {
+      return;
+    }
+
     // Respect user's accessibility preferences
     const prefersReducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
@@ -49,6 +54,12 @@ export default function RogSmoothScrollProvider({
       wheelMultiplier: 1.0,
       touchMultiplier: 1.5,
       infinite: false,
+      prevent: (node) =>
+        Boolean(
+          node.closest?.(
+            "[data-lenis-prevent], [data-slot='dialog-content'], [role='dialog'], .overflow-y-auto, select, textarea"
+          )
+        ),
     });
 
     lenisRef.current = lenis;
@@ -108,7 +119,7 @@ export default function RogSmoothScrollProvider({
         delete window.__lenis;
       }
     };
-  }, []);
+  }, [isAdminRoute]);
 
   // When pathname changes (Next.js navigation), reset scroll cleanly to top
   useEffect(() => {

@@ -26,13 +26,13 @@ public record CreateProductRequest(
     string Slug,
     string Name,
     string CategorySlug,
-    string ModelCode = "",
-    string Tagline = "",
-    string ThumbnailUrl = "",
-    string KeyVisualUrl = "",
+    string? ModelCode = "",
+    string? Tagline = "",
+    string? ThumbnailUrl = "",
+    string? KeyVisualUrl = "",
     decimal Price = 0,
     decimal? OldPrice = null,
-    string DiscountLabel = "",
+    string? DiscountLabel = "",
     StockStatus StockStatus = StockStatus.InStock,
     int StockQuantity = 15
 );
@@ -182,6 +182,11 @@ public class ProductsAdminController(
         [FromBody] CreateProductRequest req,
         CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(req.Slug) || string.IsNullOrWhiteSpace(req.Name) || string.IsNullOrWhiteSpace(req.CategorySlug))
+        {
+            return BadRequest(new { message = "Slug, tên sản phẩm và danh mục không được để trống." });
+        }
+
         var normalizedSlug = req.Slug.Trim().ToLower().TrimStart('/');
         var existing = await productRepo.Query().FirstOrDefaultAsync(p => p.Slug.ToLower() == normalizedSlug, ct);
         if (existing != null)
@@ -197,12 +202,12 @@ public class ProductsAdminController(
         var product = new Product
         {
             Slug = normalizedSlug,
-            Name = req.Name,
-            CategorySlug = req.CategorySlug,
-            ModelCode = req.ModelCode,
-            Tagline = req.Tagline,
-            ThumbnailUrl = req.ThumbnailUrl,
-            KeyVisualUrl = req.KeyVisualUrl,
+            Name = req.Name.Trim(),
+            CategorySlug = req.CategorySlug.Trim(),
+            ModelCode = req.ModelCode ?? "",
+            Tagline = req.Tagline ?? "",
+            ThumbnailUrl = req.ThumbnailUrl ?? "",
+            KeyVisualUrl = req.KeyVisualUrl ?? "",
             BasePath = "/" + normalizedSlug,
             IsActive = true
         };
@@ -213,8 +218,9 @@ public class ProductsAdminController(
             {
                 Price = req.Price,
                 OldPrice = req.OldPrice,
-                DiscountLabel = req.DiscountLabel,
+                DiscountLabel = req.DiscountLabel ?? "",
                 StockStatus = req.StockStatus,
+                StockQuantity = req.StockQuantity,
                 Currency = "VND",
                 LastCheckedAt = DateTime.UtcNow
             };
@@ -293,11 +299,15 @@ public class ProductsAdminController(
         var spec = new ProductSpec
         {
             ProductId = id,
-            SpecGroup = req.SpecGroup.Trim(),
-            SpecKey = req.SpecKey.Trim(),
-            SpecValue = req.SpecValue.Trim(),
+            SpecGroup = string.IsNullOrWhiteSpace(req.SpecGroup) ? "Cấu hình" : req.SpecGroup.Trim(),
+            SpecKey = (req.SpecKey ?? "").Trim(),
+            SpecValue = (req.SpecValue ?? "").Trim(),
             OrderIndex = req.OrderIndex
         };
+        if (string.IsNullOrWhiteSpace(spec.SpecKey) || string.IsNullOrWhiteSpace(spec.SpecValue))
+        {
+            return BadRequest(new { message = "Tên và giá trị thông số không được để trống." });
+        }
 
         await specRepo.AddAsync(spec, ct);
         await unitOfWork.SaveChangesAsync(ct);
@@ -313,7 +323,12 @@ public class ProductsAdminController(
         var spec = await specRepo.GetByIdAsync(specId, ct);
         if (spec == null) return NotFound(new { message = $"Không tìm thấy thông số #{specId}" });
 
-        spec.SpecGroup = req.SpecGroup.Trim();
+        if (string.IsNullOrWhiteSpace(req.SpecKey) || string.IsNullOrWhiteSpace(req.SpecValue))
+        {
+            return BadRequest(new { message = "Tên và giá trị thông số không được để trống." });
+        }
+
+        spec.SpecGroup = string.IsNullOrWhiteSpace(req.SpecGroup) ? "Cấu hình" : req.SpecGroup.Trim();
         spec.SpecKey = req.SpecKey.Trim();
         spec.SpecValue = req.SpecValue.Trim();
         spec.OrderIndex = req.OrderIndex;

@@ -188,6 +188,15 @@ public class PublicContentService(
                 Region = Value(SiteSettingKeys.FooterRegion),
                 Copyright = Value(SiteSettingKeys.FooterCopyright),
             },
+            HomeProductsTitle = Value(SiteSettingKeys.HomeProductsTitle),
+            HomeHighlightsTitle = Value(SiteSettingKeys.HomeHighlightsTitle),
+            HomeArticlesTitle = Value(SiteSettingKeys.HomeArticlesTitle),
+            ChatGreeting = Value(SiteSettingKeys.ChatGreeting),
+            TermsOfficialSiteHtml = Value(SiteSettingKeys.TermsOfficialSiteHtml),
+            TermsPrivacyHtml = Value(SiteSettingKeys.TermsPrivacyHtml),
+            NavItemsJson = Value(SiteSettingKeys.NavItemsJson),
+            MegaMenuJson = Value(SiteSettingKeys.MegaMenuJson),
+            GroupOverridesJson = Value(SiteSettingKeys.GroupOverridesJson),
         };
     }
 }

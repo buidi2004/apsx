@@ -4,8 +4,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useCart } from "@/lib/cart";
 import { RogApi } from "@/lib/api-client";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 import RogProductAwards from "@/components/sites/rog-asus/universal/RogProductAwards";
 import "../RogProductDetail.css";
 import "./kjp-style.css";
@@ -13,21 +13,11 @@ import { KJP_FEATURES_HTML } from "./kjp-html";
 
 export default function RogFlowZ13KjpOverview() {
   const router = useRouter();
-  const { addLine } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [livePrice, setLivePrice] = useState("109.990.000 ₫");
-  const [unitPriceNum, setUnitPriceNum] = useState(109990000);
 
   const handleBuyNow = () => {
-    addLine({
-      slug: "laptops/rog-flow/rog-flow-z13-kjp",
-      name: "ROG Flow Z13-KJP (2026)",
-      image: "/sites/rog-asus/img/detail/z13-kjp-front.webp",
-      price: unitPriceNum,
-      href: "/vn/laptops/rog-flow/rog-flow-z13-kjp",
-      selectedSpecs: "Ryzen AI Max+ 395 / 128GB RAM",
-    });
-    router.push("/vn/checkout");
+    router.push(buildSpecConfigHref("/vn/laptops/rog-flow/rog-flow-z13-kjp"));
   };
 
   useEffect(() => {
@@ -35,7 +25,6 @@ export default function RogFlowZ13KjpOverview() {
       .then((res) => {
         if (res && res.length > 0 && res[0].formattedPrice) {
           setLivePrice(res[0].formattedPrice);
-          if (res[0].price) setUnitPriceNum(res[0].price);
         }
       })
       .catch(() => {});

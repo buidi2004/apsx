@@ -98,25 +98,35 @@ const FILTERS = ["THỂ LOẠI", "Chassi", "ROG Xbox Ally", "Technologies", "Gui
 
 export default function RogArticleListing() {
   const [articles, setArticles] = useState<ListingArticle[]>(ARTICLES);
+  const [sectionTitle, setSectionTitle] = useState("BÀI VIẾT");
   const [filter, setFilter] = useState<string | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
   useEffect(() => {
-    RogApi.getArticles("listing").then((data) => {
-      if (data && data.length > 0) {
-        const mapped = data.map((d): ListingArticle | null => {
-          if (!d.title) return null;
-          return {
-            img: d.img || "",
-            tag: d.tag || "",
-            title: d.title,
-            excerpt: d.excerpt || "",
-            href: d.href ? d.href.replace("https://rog.asus.com", "") : "",
-          };
-        }).filter((item): item is ListingArticle => item !== null);
-        setArticles(mapped);
-      }
-    });
+    RogApi.getSiteConfig()
+      .then((cfg) => {
+        if (cfg?.homeArticlesTitle?.trim()) setSectionTitle(cfg.homeArticlesTitle);
+      })
+      .catch(() => {});
+    RogApi.getArticles("listing")
+      .then((data) => {
+        if (Array.isArray(data)) {
+          const mapped = data
+            .map((d): ListingArticle | null => {
+              if (!d.title) return null;
+              return {
+                img: d.img || "",
+                tag: d.tag || "",
+                title: d.title,
+                excerpt: d.excerpt || "",
+                href: d.href ? d.href.replace("https://rog.asus.com", "") : "",
+              };
+            })
+            .filter((item): item is ListingArticle => item !== null);
+          setArticles(mapped);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const visible = filter
@@ -127,7 +137,7 @@ export default function RogArticleListing() {
     <div className="rog-al">
       <div className="rog-al-banner">
         <div className="rog-al-banner-inner">
-          <h1 className="rog-al-title">BÀI VIẾT</h1>
+          <h1 className="rog-al-title">{sectionTitle}</h1>
           <span className="rog-al-slash" aria-hidden>/</span>
           <p className="rog-al-desc">
             Tin tức về phần cứng chơi game ROG mới nhất, cùng với các mẹo và
@@ -178,7 +188,7 @@ export default function RogArticleListing() {
           {visible.map((a) => (
             <Link className="rog-al-card" key={a.href} href={a.href}>
               <div className="rog-al-card-img">
-                <img src={a.img} alt={a.title} />
+                {a.img ? <img src={a.img} alt={a.title} /> : null}
               </div>
               <span className="rog-al-card-tag">{a.tag}</span>
               <h3 className="rog-al-card-title">{a.title}</h3>

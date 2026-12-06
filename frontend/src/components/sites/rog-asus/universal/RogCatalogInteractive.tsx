@@ -1,7 +1,12 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useEffect } from "react";
-import { useCart } from "@/lib/cart";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCart, formatVnd } from "@/lib/cart";
+import { RogApi, type ProductListItemDto } from "@/lib/api-client";
+import { buildSpecConfigHref, buildSpecHref, type PurchaseProductInput } from "../RogPurchaseBar";
 import facetMapRaw from "./rog-facet-map.json";
 
 type FacetItem = {
@@ -41,6 +46,33 @@ const FACET_MAP = facetMapRaw as unknown as FacetMapJson;
 
 const PAGE_SIZE = 9;
 const MAX_COMPARE_ITEMS = 4;
+
+let cachedCatalogItems: ProductListItemDto[] | null = null;
+let cachedCatalogAt = 0;
+
+async function loadCatalogItemsCached(): Promise<ProductListItemDto[]> {
+  if (cachedCatalogItems && Date.now() - cachedCatalogAt < 60_000) {
+    return cachedCatalogItems;
+  }
+  const first = await RogApi.getProducts({ page: 1, pageSize: 100 });
+  if (!first?.items?.length) return [];
+  const totalPages = Math.min(8, Math.max(1, Math.ceil((first.totalCount || first.items.length) / 100)));
+  const restPages =
+    totalPages > 1
+      ? await Promise.all(
+          Array.from({ length: totalPages - 1 }, (_, idx) =>
+            RogApi.getProducts({ page: idx + 2, pageSize: 100 }).catch(() => null)
+          )
+        )
+      : [];
+  const combined = [...first.items];
+  for (const p of restPages) {
+    if (p?.items?.length) combined.push(...p.items);
+  }
+  cachedCatalogItems = combined;
+  cachedCatalogAt = Date.now();
+  return combined;
+}
 
 const STOCK_PRIORITY: Record<string, number> = {
   in_stock: 0,
@@ -197,8 +229,77 @@ function syncCheckboxClasses(checkbox: HTMLInputElement, icon?: HTMLElement | nu
   }
 }
 
+function deriveCatalogCategorySlug(): string {
+  if (typeof window === "undefined") return "";
+  const segs = window.location.pathname
+    .replace(/^\/vn\//, "")
+    .replace(/^\/+|\/+$/g, "")
+    .split("/");
+  const first = (segs[0] || "").replace(/-group$/, "").toLowerCase();
+  return first;
+}
+
 export default function RogCatalogInteractive() {
+  const router = useRouter();
   const { addLine } = useCart();
+  const [dbExtraItems, setDbExtraItems] = useState<ProductListItemDto[]>([]);
+  const [dbSearch, setDbSearch] = useState("");
+  const [dbBrand, setDbBrand] = useState("ALL");
+  const [dbDealOnly, setDbDealOnly] = useState(false);
+  const [dbSort, setDbSort] = useState<"default" | "asc" | "desc">("default");
+  const [dbLimit, setDbLimit] = useState(24);
+  const [addedSlug, setAddedSlug] = useState<string | null>(null);
+
+  useEffect(() => {
+    const catSlug = deriveCatalogCategorySlug();
+    if (!catSlug) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const first = await RogApi.getProducts({ category: catSlug, page: 1, pageSize: 100 });
+        if (cancelled || !first?.items) return;
+        const allItems: ProductListItemDto[] = [...first.items];
+        const totalPages = Math.min(first.totalPages || 1, 10);
+        if (totalPages > 1) {
+          const rest = await Promise.all(
+            Array.from({ length: totalPages - 1 }, (_, i) =>
+              RogApi.getProducts({ category: catSlug, page: i + 2, pageSize: 100 })
+            )
+          );
+          for (const pageRes of rest) {
+            if (pageRes?.items) allItems.push(...pageRes.items);
+          }
+        }
+        if (cancelled) return;
+        const staticSlugs = new Set<string>();
+        document
+          .querySelectorAll<HTMLAnchorElement>(
+            "ul.ProductResult__productResultGroupItems__g7jzg > li.productItem a[href^='/vn/'], li[class*='ProductResultItem__productItem'] a[href^='/vn/']"
+          )
+          .forEach((a) => {
+            const sl = (a.getAttribute("href") || "")
+              .replace(/^\/vn\//, "")
+              .replace(/^\/+|\/+$/g, "")
+              .replace(/\/(spec|gallery|award|wtb|helpdesk)$/i, "")
+              .toLowerCase();
+            if (sl) staticSlugs.add(sl);
+          });
+        const seen = new Set<string>();
+        const extras = allItems.filter((it) => {
+          const key = (it.slug || "").toLowerCase();
+          if (!key || staticSlugs.has(key) || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        setDbExtraItems(extras);
+      } catch {
+        // Ignore transient network errors when enriching catalog from DB
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!document.documentElement.getAttribute("dir")) {
@@ -206,11 +307,23 @@ export default function RogCatalogInteractive() {
     }
 
     const cardEls = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        "ul.ProductResult__productResultGroupItems__g7jzg > li.productItem, .SeriesHome__seriesHomeGroupItems__lXu3g > li.productItem, li[class*='ProductResultItem__productItem__']"
+      new Set(
+        document.querySelectorAll<HTMLElement>(
+          "ul.ProductResult__productResultGroupItems__g7jzg > li.productItem, .SeriesHome__seriesHomeGroupItems__lXu3g > li.productItem, li[class*='ProductResultItem__productItem'], [class*='ProductResultItem__productItem__']"
+        )
       )
     );
-    if (cardEls.length === 0) return;
+    if (cardEls.length === 0) {
+      return;
+    }
+
+    type CardBinding = {
+      el: HTMLElement;
+      purchaseItem: PurchaseProductInput;
+      priceBadge: HTMLDivElement;
+      metaRef: { priceNum: number };
+    };
+    const cardBindings: CardBinding[] = [];
 
     // 1. Parse card metadata using stamped authentic data attributes
     const products: ProductCardMeta[] = cardEls.map((el, idx) => {
@@ -256,6 +369,25 @@ export default function RogCatalogInteractive() {
         }
       }
 
+      const normalizedHref = link.startsWith("http")
+        ? link.replace(/^https?:\/\/[^/]+/i, "") || "/vn/store"
+        : link;
+      const derivedSlug =
+        normalizedHref && normalizedHref !== "#"
+          ? normalizedHref.replace(/^\/vn\//, "").replace(/^\/+|\/+$/g, "")
+          : partNo || title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const safePrice = priceNum > 0 ? priceNum : 19990000;
+      const purchaseItem: PurchaseProductInput = {
+        slug: derivedSlug || `rog-${idx}`,
+        name: title,
+        image: img,
+        price: safePrice,
+        discountLabel: hasDeal ? "ƯU ĐÃI" : null,
+        href: normalizedHref !== "#" ? normalizedHref : `/vn/${derivedSlug}`,
+        modelCode: partNo,
+        inStock: stock !== "out" && stock !== "0",
+      };
+
       // Cart fallback only for inline # buy actions
       const existingBuyBtn = el.querySelector<HTMLElement>(".ButtonRed__btnRed__SXGza");
       if (existingBuyBtn) {
@@ -264,14 +396,95 @@ export default function RogCatalogInteractive() {
           existingBuyBtn.onclick = (e) => {
             e.preventDefault();
             e.stopPropagation();
-            addLine({
-              slug: partNo || title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-              name: title,
-              image: img,
-              price: priceNum > 0 ? priceNum : 19990000,
-              href: link,
-            });
+            router.push(buildSpecConfigHref(purchaseItem.href, purchaseItem.slug));
           };
+        }
+      }
+
+      // Inject consistent Price + MUA NGAY & + GIỎ HÀNG directly inside buyContent
+      const buyContentEl =
+        el.querySelector<HTMLElement>("[class*='ProductResultItem__buyContent']") ||
+        el.querySelector<HTMLElement>(".productContent") ||
+        el;
+      if (buyContentEl !== el) {
+        buyContentEl.style.display = "flex";
+        buyContentEl.style.flexDirection = "column";
+        buyContentEl.style.gap = "8px";
+        buyContentEl.style.height = "auto";
+        buyContentEl.style.overflow = "visible";
+      }
+
+      const learnMoreWrap = el.querySelector<HTMLElement>("[class*='ProductResultItem__productLearnMoreButton']");
+      const learnMoreLabel = learnMoreWrap?.querySelector<HTMLElement>(".buttonName");
+      if (learnMoreLabel && learnMoreLabel.textContent?.trim().toLowerCase() === "xem thêm") {
+        learnMoreLabel.textContent = "Xem chi tiết";
+      }
+
+      let priceBadge = el.querySelector<HTMLDivElement>(".rog-catalog-live-price");
+      if (!priceBadge) {
+        priceBadge = document.createElement("div");
+        priceBadge.className = "rog-catalog-live-price";
+        priceBadge.style.cssText =
+          "font-size:15px;font-weight:900;color:#ff0036;letter-spacing:0.3px;line-height:1.3;padding:2px 0;";
+        priceBadge.textContent = formatVnd(purchaseItem.price);
+        if (buyContentEl === el) {
+          el.appendChild(priceBadge);
+        } else {
+          buyContentEl.insertBefore(priceBadge, learnMoreWrap || buyContentEl.firstChild);
+        }
+      }
+
+      if (!el.querySelector(".rog-catalog-quick-buy")) {
+        const quickRow = document.createElement("div");
+        quickRow.className = "rog-catalog-quick-buy";
+        quickRow.style.cssText =
+          "display:flex;gap:8px;width:100%;position:relative;z-index:5;";
+
+        const buyNowBtn = document.createElement("button");
+        buyNowBtn.type = "button";
+        buyNowBtn.textContent = "CHỌN CẤU HÌNH & MUA";
+        buyNowBtn.style.cssText =
+          "flex:1;background:#ff0036;color:#fff;border:none;border-radius:3px;padding:10px 8px;font-size:11.5px;font-weight:800;cursor:pointer;letter-spacing:0.3px;white-space:nowrap;";
+        buyNowBtn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          router.push(buildSpecConfigHref(purchaseItem.href, purchaseItem.slug));
+        };
+
+        const addCartBtn = document.createElement("button");
+        addCartBtn.type = "button";
+        addCartBtn.textContent = "+ GIỎ HÀNG";
+        addCartBtn.style.cssText =
+          "flex:1;background:#181820;color:#fff;border:1px solid #3a3a46;border-radius:3px;padding:10px 8px;font-size:12px;font-weight:800;cursor:pointer;letter-spacing:0.5px;white-space:nowrap;";
+        addCartBtn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          addLine(
+            {
+              slug: purchaseItem.slug,
+              name: purchaseItem.name,
+              image: purchaseItem.image,
+              price: purchaseItem.price,
+              href: purchaseItem.href,
+            },
+            1
+          );
+          addCartBtn.textContent = "✓ ĐÃ THÊM";
+          addCartBtn.style.background = "#166534";
+          addCartBtn.style.borderColor = "#22c55e";
+          window.setTimeout(() => {
+            addCartBtn.textContent = "+ GIỎ HÀNG";
+            addCartBtn.style.background = "#181820";
+            addCartBtn.style.borderColor = "#3a3a46";
+          }, 1500);
+        };
+
+        quickRow.appendChild(buyNowBtn);
+        quickRow.appendChild(addCartBtn);
+        if (buyContentEl === el) {
+          el.appendChild(quickRow);
+        } else {
+          buyContentEl.insertBefore(quickRow, learnMoreWrap || null);
         }
       }
 
@@ -301,8 +514,50 @@ export default function RogCatalogInteractive() {
         seeAllContainer.style.display = "none";
       }
 
-      return { el, idx, partNo, title, sku, img, link, priceNum, stock, hasDeal };
+      const meta = { el, idx, partNo, title, sku, img, link, priceNum: safePrice, stock, hasDeal };
+      cardBindings.push({ el, purchaseItem, priceBadge, metaRef: meta });
+      return meta;
     });
+
+    // Sync real prices from backend catalog DB onto all ProductResultItem cards
+    let disposed = false;
+    loadCatalogItemsCached()
+      .then((allItems) => {
+        if (disposed || allItems.length === 0) return;
+
+        const bySlug = new Map<string, ProductListItemDto>();
+        const byTail = new Map<string, ProductListItemDto>();
+        const byModel = new Map<string, ProductListItemDto>();
+        for (const item of allItems) {
+          const s = (item.slug || "").trim().toLowerCase().replace(/^\/+|\/+$/g, "");
+          if (s) {
+            bySlug.set(s, item);
+            const tail = s.split("/").pop();
+            if (tail) byTail.set(tail, item);
+          }
+          if (item.modelCode) {
+            byModel.set(item.modelCode.trim().toLowerCase(), item);
+          }
+        }
+
+        for (const binding of cardBindings) {
+          const slugKey = binding.purchaseItem.slug.toLowerCase();
+          const tailKey = slugKey.split("/").pop() || "";
+          const modelKey = (binding.purchaseItem.modelCode || "").toLowerCase();
+          const match = bySlug.get(slugKey) || byModel.get(modelKey) || byTail.get(tailKey);
+          if (match && match.price > 0) {
+            binding.purchaseItem.price = match.price;
+            binding.purchaseItem.oldPrice = match.oldPrice;
+            binding.purchaseItem.discountLabel = match.discountLabel || binding.purchaseItem.discountLabel;
+            binding.metaRef.priceNum = match.price;
+            binding.el.setAttribute("data-price", String(match.price));
+            binding.priceBadge.textContent = formatVnd(match.price);
+          }
+        }
+      })
+      .catch(() => {
+        // Keep initial card prices on transient failure
+      });
 
     const catKey = detectCategoryKey();
     const catFacets = catKey ? FACET_MAP.byCategory[catKey] : undefined;
@@ -1072,10 +1327,327 @@ export default function RogCatalogInteractive() {
     handleFilterAndSort();
 
     return () => {
+      disposed = true;
       document.removeEventListener("click", handleDocClick);
       window.removeEventListener("resize", handleResize);
     };
-  }, [addLine]);
+  }, [addLine, router]);
 
-  return null;
+  const filteredDbItems = useMemo(() => {
+    const q = dbSearch.trim().toLowerCase();
+    const list = dbExtraItems.filter((it) => {
+      if (dbDealOnly && !(it.discountLabel || (it.oldPrice && it.oldPrice > it.price))) return false;
+      if (dbBrand !== "ALL") {
+        const haystack = `${it.name} ${it.tagline || ""}`.toLowerCase();
+        if (!haystack.includes(dbBrand.toLowerCase())) return false;
+      }
+      if (q) {
+        const hay = `${it.name} ${it.modelCode || ""} ${it.tagline || ""} ${it.slug}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (dbSort === "asc") return [...list].sort((a, b) => a.price - b.price);
+    if (dbSort === "desc") return [...list].sort((a, b) => b.price - a.price);
+    return list;
+  }, [dbExtraItems, dbSearch, dbBrand, dbDealOnly, dbSort]);
+
+  const brandChips = useMemo(() => {
+    const candidates = ["iPhone", "Samsung", "Xiaomi", "OPPO", "vivo", "realme", "HONOR", "Nokia", "ASUS", "Acer", "Lenovo", "HP", "Dell", "MacBook", "MSI"];
+    return candidates.filter((b) =>
+      dbExtraItems.some((it) => it.name.toLowerCase().includes(b.toLowerCase()))
+    );
+  }, [dbExtraItems]);
+
+  const catalogUi =
+    dbExtraItems.length === 0 ? null : (
+      <section
+        id="rog-dynamic-db-catalog"
+        style={{
+          maxWidth: "1400px",
+          margin: "24px auto 48px",
+          padding: "24px 20px",
+          background: "#ffffff",
+          color: "#181818",
+          borderRadius: "8px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "12px",
+            borderBottom: "1px solid #e5e7eb",
+            paddingBottom: "14px",
+            marginBottom: "16px",
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: "20px", fontWeight: 900, color: "#111827" }}>
+              {`Danh sách sản phẩm cập nhật từ kho (${filteredDbItems.length} mẫu)`}
+            </h2>
+            <p style={{ margin: "4px 0 0", fontSize: "13px", color: "#6b7280" }}>
+              Bấm &ldquo;Chọn cấu hình &amp; Mua&rdquo; để xem đầy đủ thông số kỹ thuật, chọn option, phụ kiện và khuyến mãi.
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+            <input
+              type="search"
+              placeholder="Tìm tên máy, hãng, cấu hình..."
+              value={dbSearch}
+              onChange={(e) => {
+                setDbSearch(e.target.value);
+                setDbLimit(24);
+              }}
+              style={{
+                border: "1px solid #d1d5db",
+                borderRadius: "6px",
+                padding: "8px 12px",
+                fontSize: "13px",
+                minWidth: "230px",
+                color: "#111",
+                background: "#fff",
+              }}
+            />
+            <select
+              value={dbSort}
+              onChange={(e) => setDbSort(e.target.value as "default" | "asc" | "desc")}
+              style={{
+                border: "1px solid #d1d5db",
+                borderRadius: "6px",
+                padding: "8px 10px",
+                fontSize: "13px",
+                color: "#111",
+                background: "#fff",
+              }}
+            >
+              <option value="default">Mặc định</option>
+              <option value="asc">Giá thấp → cao</option>
+              <option value="desc">Giá cao → thấp</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setDbDealOnly((v) => !v)}
+              style={{
+                border: dbDealOnly ? "1px solid #ff0036" : "1px solid #d1d5db",
+                background: dbDealOnly ? "#fff1f2" : "#fff",
+                color: dbDealOnly ? "#ff0036" : "#374151",
+                borderRadius: "6px",
+                padding: "8px 12px",
+                fontSize: "12.5px",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {dbDealOnly ? "✓ Đang giảm giá" : "Chỉ xem khuyến mãi"}
+            </button>
+          </div>
+        </div>
+
+        {brandChips.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "18px" }}>
+            <button
+              type="button"
+              onClick={() => {
+                setDbBrand("ALL");
+                setDbLimit(24);
+              }}
+              style={{
+                padding: "5px 12px",
+                borderRadius: "999px",
+                fontSize: "12px",
+                fontWeight: 700,
+                cursor: "pointer",
+                border: dbBrand === "ALL" ? "1px solid #ff0036" : "1px solid #d1d5db",
+                background: dbBrand === "ALL" ? "#ff0036" : "#f9fafb",
+                color: dbBrand === "ALL" ? "#fff" : "#374151",
+              }}
+            >
+              Tất cả ({dbExtraItems.length})
+            </button>
+            {brandChips.map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => {
+                  setDbBrand(b);
+                  setDbLimit(24);
+                }}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: "999px",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  border: dbBrand === b ? "1px solid #ff0036" : "1px solid #d1d5db",
+                  background: dbBrand === b ? "#ff0036" : "#f9fafb",
+                  color: dbBrand === b ? "#fff" : "#374151",
+                }}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(255px, 1fr))",
+            gap: "16px",
+          }}
+        >
+          {filteredDbItems.slice(0, dbLimit).map((it) => {
+            const specHref = buildSpecHref(`/vn/${it.slug}`, it.slug);
+            const configHref = buildSpecConfigHref(`/vn/${it.slug}`, it.slug);
+            const isAdded = addedSlug === it.slug;
+            const inStock = it.stockStatus !== "OutOfStock" && it.stockStatus !== 1 && it.stockStatus !== "1";
+            return (
+              <div
+                key={it.id}
+                style={{
+                  border: "1px solid #e5e7eb",
+                  borderRadius: "8px",
+                  padding: "14px",
+                  display: "flex",
+                  flexDirection: "column",
+                  background: "#fff",
+                  position: "relative",
+                }}
+              >
+                {it.discountLabel && (
+                  <span
+                    style={{
+                      position: "absolute",
+                      top: "10px",
+                      left: "10px",
+                      background: "#ff0036",
+                      color: "#fff",
+                      fontSize: "11px",
+                      fontWeight: 800,
+                      padding: "2px 7px",
+                      borderRadius: "4px",
+                    }}
+                  >
+                    {it.discountLabel}
+                  </span>
+                )}
+                <Link href={specHref} style={{ textDecoration: "none", color: "inherit", display: "block" }}>
+                  <div style={{ height: "170px", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "10px" }}>
+                    <img
+                      src={it.thumbnailUrl || "/sites/rog-asus/img/products/phones.webp"}
+                      alt={it.name}
+                      loading="lazy"
+                      style={{ maxHeight: "155px", maxWidth: "100%", objectFit: "contain" }}
+                    />
+                  </div>
+                  <div style={{ fontSize: "11px", fontWeight: 700, color: inStock ? "#16a34a" : "#dc2626", marginBottom: "4px" }}>
+                    {inStock ? "● Còn hàng chính hãng" : "● Tạm hết hàng"}
+                  </div>
+                  <h3 style={{ margin: "0 0 6px", fontSize: "14.5px", fontWeight: 800, color: "#111827", lineHeight: 1.35, minHeight: "39px" }}>
+                    {it.name}
+                  </h3>
+                </Link>
+                {it.tagline && (
+                  <p style={{ margin: "0 0 10px", fontSize: "12px", color: "#4b5563", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                    {it.tagline}
+                  </p>
+                )}
+                <div style={{ display: "flex", alignItems: "baseline", gap: "8px", flexWrap: "wrap", marginBottom: "12px", marginTop: "auto" }}>
+                  <span style={{ fontSize: "16px", fontWeight: 900, color: "#ff0036" }}>
+                    {it.price > 0 ? formatVnd(it.price) : "Liên hệ"}
+                  </span>
+                  {it.oldPrice && it.oldPrice > it.price && (
+                    <span style={{ fontSize: "12px", color: "#9ca3af", textDecoration: "line-through" }}>
+                      {formatVnd(it.oldPrice)}
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                  <Link
+                    href={configHref}
+                    style={{
+                      flex: "1 1 130px",
+                      background: "#ff0036",
+                      color: "#fff",
+                      textAlign: "center",
+                      textDecoration: "none",
+                      padding: "8px 6px",
+                      borderRadius: "4px",
+                      fontSize: "11.5px",
+                      fontWeight: 800,
+                    }}
+                  >
+                    CHỌN CẤU HÌNH & MUA
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addLine(
+                        {
+                          slug: it.slug,
+                          name: it.name,
+                          image: it.thumbnailUrl || "/sites/rog-asus/img/products/phones.webp",
+                          price: it.price > 0 ? it.price : 19990000,
+                          href: `/vn/${it.slug}`,
+                        },
+                        1
+                      );
+                      setAddedSlug(it.slug);
+                      window.setTimeout(() => setAddedSlug((cur) => (cur === it.slug ? null : cur)), 1400);
+                    }}
+                    style={{
+                      flex: "1 1 85px",
+                      background: isAdded ? "#166534" : "#181820",
+                      color: "#fff",
+                      border: "none",
+                      padding: "8px 6px",
+                      borderRadius: "4px",
+                      fontSize: "11.5px",
+                      fontWeight: 800,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {isAdded ? "✓ ĐÃ THÊM" : "+ GIỎ"}
+                  </button>
+                </div>
+                <div style={{ marginTop: "8px", display: "flex", justifyContent: "space-between", fontSize: "11px" }}>
+                  <Link href={specHref} style={{ color: "#ff0036", fontWeight: 700, textDecoration: "none" }}>
+                    THÔNG SỐ CHI TIẾT ›
+                  </Link>
+                  <Link href={`/vn/compare?m1=${encodeURIComponent(it.name)}`} style={{ color: "#4b5563", fontWeight: 600, textDecoration: "none" }}>
+                    ⚖️ So sánh
+                  </Link>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {dbLimit < filteredDbItems.length && (
+          <div style={{ textAlign: "center", marginTop: "24px" }}>
+            <button
+              type="button"
+              onClick={() => setDbLimit((n) => n + 24)}
+              style={{
+                background: "#111827",
+                color: "#fff",
+                border: "none",
+                borderRadius: "6px",
+                padding: "11px 28px",
+                fontSize: "13px",
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              XEM THÊM SẢN PHẨM ({filteredDbItems.length - dbLimit} mẫu còn lại) ↓
+            </button>
+          </div>
+        )}
+      </section>
+    );
+
+  return catalogUi;
 }

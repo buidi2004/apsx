@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { useCart } from "@/lib/cart";
 import { RogApi } from "@/lib/api-client";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 import "../RogProductDetail.css";
 import "./ally-style.css";
 import "../zephyrus-g16/subbar.css";
@@ -15,22 +15,12 @@ import { RogAllyAwardsAndReviews, RogAllyFooterContent } from "./RogAlly2023Post
 
 export default function RogAlly2023Overview() {
   const router = useRouter();
-  const { addLine } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [livePrice, setLivePrice] = useState("16.990.000 ₫");
-  const [unitPriceNum, setUnitPriceNum] = useState(16990000);
 
   const handleBuyNow = () => {
-    addLine({
-      slug: "gaming-handhelds/rog-ally/rog-ally-2023",
-      name: "ROG Ally (2023) RC71L",
-      image: "/sites/rog-asus/img/handheld/big-1.webp",
-      price: unitPriceNum,
-      href: "/vn/gaming-handhelds/rog-ally/rog-ally-2023",
-      selectedSpecs: "RC71L-NH001W / Z1 Extreme",
-    });
-    router.push("/vn/checkout");
+    router.push(buildSpecConfigHref("/vn/gaming-handhelds/rog-ally/rog-ally-2023"));
   };
 
   useEffect(() => {
@@ -38,7 +28,6 @@ export default function RogAlly2023Overview() {
       .then((res) => {
         if (res && res.length > 0 && res[0].formattedPrice) {
           setLivePrice(res[0].formattedPrice);
-          if (res[0].price) setUnitPriceNum(res[0].price);
         }
       })
       .catch(() => {});

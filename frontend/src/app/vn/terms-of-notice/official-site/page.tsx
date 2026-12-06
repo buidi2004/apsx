@@ -39,6 +39,13 @@ export default async function OfficialSiteTermsPage() {
           <span style={{ color: "#ff0036", fontSize: "12px", fontWeight: 800, letterSpacing: "2px" }}>
             {"// TERMS OF USE // OFFICIAL SITE"}
           </span>
+          {siteConfig?.termsOfficialSiteHtml?.trim() ? (
+            <div
+              style={{ marginTop: "20px", lineHeight: 1.75, color: "#ccc", fontSize: "15px" }}
+              dangerouslySetInnerHTML={{ __html: siteConfig.termsOfficialSiteHtml }}
+            />
+          ) : (
+            <>
           <h1 style={{ fontSize: "36px", fontWeight: 900, margin: "12px 0 24px" }}>
             ĐIỀU KHOẢN SỬ DỤNG TRANG WEB CHÍNH THỨC
           </h1>
@@ -84,6 +91,8 @@ export default async function OfficialSiteTermsPage() {
               </p>
             </section>
           </div>
+            </>
+          )}
         </div>
       </main>
 

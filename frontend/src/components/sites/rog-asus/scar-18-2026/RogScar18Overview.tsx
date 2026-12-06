@@ -4,8 +4,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useCart } from "@/lib/cart";
 import { RogApi, type PublicReviewDto } from "@/lib/api-client";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 import "../RogProductDetail.css";
 import "./scar18-style.css";
 import { SCAR18_FEATURES_HTML } from "./scar18-html";
@@ -21,14 +21,12 @@ export default function RogScar18Overview({
   basePath?: string;
 }) {
   const router = useRouter();
-  const { addLine } = useCart();
   const slug = basePath.replace(/^\/vn\//, "");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [currentVideoTitle, setCurrentVideoTitle] = useState("ROG Strix Flagship Review");
   const [currentPrice, setCurrentPrice] = useState(price);
-  const [unitPriceNum, setUnitPriceNum] = useState(139990000);
   const [reviewerName, setReviewerName] = useState("");
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewContent, setReviewContent] = useState("");
@@ -36,15 +34,7 @@ export default function RogScar18Overview({
   const [reviewSuccessMsg, setReviewSuccessMsg] = useState("");
 
   const handleBuyNow = () => {
-    addLine({
-      slug,
-      name: productName,
-      image: "/sites/rog-asus/img/hot/strix-scar-18.webp",
-      price: unitPriceNum,
-      href: basePath,
-      selectedSpecs: "RTX 5090 / 64GB RAM",
-    });
-    router.push("/vn/checkout");
+    router.push(buildSpecConfigHref(basePath, slug));
   };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
@@ -71,7 +61,6 @@ export default function RogScar18Overview({
       .then((prices) => {
         if (prices && prices.length > 0) {
           if (prices[0].formattedPrice) setCurrentPrice(prices[0].formattedPrice);
-          if (prices[0].price) setUnitPriceNum(prices[0].price);
         }
       })
       .catch(() => {});

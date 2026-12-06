@@ -289,10 +289,34 @@ export default function RogDetailInteractive({
       });
     }
 
-    // Wire smooth scrolling for right-side & inline anchor links (#performance, #cooling, etc.)
+    // Wire smooth scrolling for inline anchors AND redirect external ASUS "LỰA CHỌN / MUA" CTAs to full-page /spec#chon-cau-hinh
+    const cleanBaseSlug = slugPath
+      .replace(/^\/vn\//, "")
+      .replace(/^\/+|\/+$/g, "")
+      .replace(/\/(spec|gallery|award|wtb|helpdesk)$/i, "");
+    const targetSpecConfigUrl = cleanBaseSlug
+      ? `/vn/${cleanBaseSlug}/spec#chon-cau-hinh`
+      : "#chon-cau-hinh";
+
     const mainContainer = document.querySelector<HTMLElement>(".rog-universal-main-container");
     const anchorHandler = (e: Event) => {
-      const link = (e.target as HTMLElement)?.closest?.('a[href^="#"]') as HTMLAnchorElement | null;
+      const targetEl = e.target as HTMLElement | null;
+      const buyCta = targetEl?.closest?.(
+        'a[class*="ProductTabBar__buy"], a[class*="buyBtn"], a[href*="vn.store.asus.com"], button[class*="buyBtn"]'
+      ) as HTMLElement | null;
+      if (buyCta) {
+        e.preventDefault();
+        e.stopPropagation();
+        const cfgEl = document.getElementById("chon-cau-hinh");
+        if (/\/spec$/i.test(slugPath) && cfgEl) {
+          cfgEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        } else {
+          window.location.href = targetSpecConfigUrl;
+        }
+        return;
+      }
+
+      const link = targetEl?.closest?.('a[href^="#"]') as HTMLAnchorElement | null;
       if (!link) return;
       const hash = link.getAttribute("href");
       if (!hash || hash === "#") return;

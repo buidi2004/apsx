@@ -17,18 +17,22 @@ export default function RogJoinRepublic() {
   const [data, setData] = useState(DEFAULT_JR);
 
   useEffect(() => {
-    RogApi.getSiteConfig().then((cfg) => {
-      if (cfg?.joinRepublic?.title) {
-        setData({
-          title: cfg.joinRepublic.title,
-          desc: cfg.joinRepublic.description || DEFAULT_JR.desc,
-          url: cfg.joinRepublic.url || DEFAULT_JR.url,
-          img: cfg.joinRepublic.image || DEFAULT_JR.img,
-          imgAlt: cfg.joinRepublic.imageAlt || DEFAULT_JR.imgAlt,
-        });
-      }
-    });
+    RogApi.getSiteConfig()
+      .then((cfg) => {
+        if (cfg?.joinRepublic) {
+          setData({
+            title: cfg.joinRepublic.title ?? "",
+            desc: cfg.joinRepublic.description ?? "",
+            url: cfg.joinRepublic.url || DEFAULT_JR.url,
+            img: cfg.joinRepublic.image ?? "",
+            imgAlt: cfg.joinRepublic.imageAlt ?? "",
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  if (!data.title.trim()) return null;
 
   return (
     <a
@@ -43,7 +47,7 @@ export default function RogJoinRepublic() {
         <p className="rog-jr-desc">{data.desc}</p>
       </div>
       <div className="rog-jr-art">
-        <img src={data.img} alt={data.imgAlt} />
+        {data.img ? <img src={data.img} alt={data.imgAlt} /> : null}
       </div>
     </a>
   );

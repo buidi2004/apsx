@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RogApi } from "@/lib/api-client";
-import { useCart } from "@/lib/cart";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 import "./phone7-style.css";
 import { PHONE7_FEATURES_HTML } from "./phone7-html";
 import { initPhone7Runtime } from "./phone7-runtime";
@@ -20,18 +20,14 @@ export default function RogPhone7Overview({
   basePath?: string;
 }) {
   const router = useRouter();
-  const { addLine } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
-  const [buyModalOpen, setBuyModalOpen] = useState(false);
   const [currentPrice, setCurrentPrice] = useState(price);
-  const [unitPriceNum, setUnitPriceNum] = useState(24990000);
 
   useEffect(() => {
     RogApi.getBatchPricing(["phones/rog-phone-7"]).then((res) => {
-      if (res && res.length > 0) {
-        if (res[0].formattedPrice) setCurrentPrice(res[0].formattedPrice);
-        if (res[0].price) setUnitPriceNum(res[0].price);
+      if (res && res.length > 0 && res[0].formattedPrice) {
+        setCurrentPrice(res[0].formattedPrice);
       }
     }).catch(() => {});
 
@@ -123,7 +119,7 @@ export default function RogPhone7Overview({
             </div>
             <button
               type="button"
-              onClick={() => setBuyModalOpen(true)}
+              onClick={() => router.push(buildSpecConfigHref(basePath))}
               className="rog-phone7-buy-btn"
             >
               LỰA CHỌN
@@ -227,87 +223,6 @@ export default function RogPhone7Overview({
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
             />
-          </div>
-        </div>
-      )}
-
-      {/* Buy Now Drawer / Modal */}
-      {buyModalOpen && (
-        <div
-          className="rog-phone7-video-modal"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setBuyModalOpen(false)}
-        >
-          <div
-            className="rog-phone7-video-wrapper"
-            style={{
-              maxWidth: 540,
-              aspectRatio: "auto",
-              padding: 32,
-              backgroundColor: "#111111",
-              border: "1px solid rgba(255, 0, 51, 0.4)",
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              className="rog-phone7-video-close"
-              onClick={() => setBuyModalOpen(false)}
-              aria-label="Đóng"
-            >
-              ✕
-            </button>
-            <div style={{ textAlign: "center" }}>
-              <img
-                src="/sites/rog-asus/img/detail/rog-phone-7-thumb.webp"
-                alt={productName}
-                style={{ height: 120, margin: "0 auto 16px auto", display: "block" }}
-              />
-              <h3 style={{ fontSize: 22, fontWeight: 700, color: "#fff", marginBottom: 8 }}>
-                {productName}
-              </h3>
-              <p style={{ color: "#aaa", fontSize: 14, marginBottom: 16 }}>
-                Snapdragon 8 Gen 2 | 165Hz AMOLED | 6000 mAh | 16GB / 512GB
-              </p>
-              <div style={{ fontSize: 24, fontWeight: 700, color: "#ff0033", marginBottom: 24 }}>
-                {currentPrice}
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    addLine({
-                      slug: "phones/rog-phone-7",
-                      name: productName,
-                      image: "/sites/rog-asus/img/detail/rog-phone-7-thumb.webp",
-                      price: unitPriceNum,
-                      href: basePath,
-                      selectedSpecs: "Snapdragon 8 Gen 2 / 16GB / 512GB",
-                    });
-                    router.push("/vn/checkout");
-                  }}
-                  className="rog-phone7-buy-btn"
-                  style={{ textAlign: "center", padding: "12px 24px", fontSize: 15, cursor: "pointer", border: "none" }}
-                >
-                  ĐẶT MUA TẠI ASUS ESTORE
-                </button>
-                <Link
-                  href="/vn/where-to-buy"
-                  style={{
-                    textAlign: "center",
-                    padding: "10px 24px",
-                    fontSize: 14,
-                    color: "#fff",
-                    border: "1px solid rgba(255, 255, 255, 0.2)",
-                    borderRadius: 2,
-                    textDecoration: "none",
-                  }}
-                >
-                  TÌM ĐẠI LÝ GẦN NHẤT
-                </Link>
-              </div>
-            </div>
           </div>
         </div>
       )}

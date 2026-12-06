@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import RogNavbar from "@/components/sites/rog-asus/RogNavbar";
 import RogPromoBar from "@/components/sites/rog-asus/RogPromoBar";
 import RogFooter from "@/components/sites/rog-asus/RogFooter";
 import RogChatWidget from "@/components/sites/rog-asus/RogChatWidget";
 import { RogApi, saveCustomerAuth } from "@/lib/api-client";
+import { AdminApi, saveAdminAuth } from "@/lib/admin-api";
 
 const inputStyle = {
   width: "100%",
@@ -26,15 +27,30 @@ export default function CustomerLoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [redirectTo, setRedirectTo] = useState("/vn/account");
+
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get("redirect");
+    if (raw && raw.startsWith("/") && !raw.startsWith("//")) {
+      queueMicrotask(() => setRedirectTo(raw));
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
+    const identifier = email.trim();
     try {
-      const auth = await RogApi.customerLogin(email.trim(), password);
+      if (!identifier.includes("@")) {
+        const adminAuth = await AdminApi.auth.login(identifier, password);
+        saveAdminAuth(adminAuth);
+        router.push("/admin");
+        return;
+      }
+      const auth = await RogApi.customerLogin(identifier, password);
       saveCustomerAuth(auth);
-      router.push("/vn/account");
+      router.push(redirectTo);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đăng nhập thất bại.");
     } finally {
@@ -49,12 +65,17 @@ export default function CustomerLoginPage() {
       <main style={{ background: "#0a0a0c", color: "#fff", minHeight: "70vh", padding: "70px 24px 110px" }}>
         <div style={{ maxWidth: "460px", margin: "0 auto", background: "#111116", border: "1px solid #26262e", borderRadius: "6px", padding: "32px" }}>
           <span style={{ color: "#ff0036", fontSize: "11px", fontWeight: 800, letterSpacing: "2px" }}>{"// ROG ELITE MEMBER"}</span>
-          <h1 style={{ fontSize: "24px", fontWeight: 900, margin: "8px 0 20px", textTransform: "uppercase" }}>Đăng nhập</h1>
+          <h1 style={{ fontSize: "24px", fontWeight: 900, margin: "8px 0 12px", textTransform: "uppercase" }}>Đăng nhập</h1>
+          {redirectTo === "/vn/checkout" && (
+            <div style={{ background: "rgba(255,0,54,0.1)", border: "1px solid rgba(255,0,54,0.45)", color: "#ff9bb0", padding: "10px 12px", borderRadius: "4px", fontSize: "12px", marginBottom: "16px", lineHeight: 1.5 }}>
+              Vui lòng đăng nhập thành viên ROG Elite để tiếp tục thanh toán giỏ hàng & nhận thông báo duyệt đơn.
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <div>
-              <label htmlFor="email" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#aaa", marginBottom: "6px" }}>Email</label>
-              <input id="email" type="email" required autoComplete="email" style={inputStyle} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@example.com" />
+              <label htmlFor="email" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#aaa", marginBottom: "6px" }}>Email hoặc Tên đăng nhập Admin</label>
+              <input id="email" type="text" required autoComplete="username" style={inputStyle} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@example.com hoặc admin" />
             </div>
             <div>
               <label htmlFor="password" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#aaa", marginBottom: "6px" }}>Mật khẩu</label>
@@ -74,7 +95,12 @@ export default function CustomerLoginPage() {
 
           <div style={{ display: "flex", justifyContent: "space-between", marginTop: "18px", fontSize: "13px" }}>
             <Link href="/vn/account/forgot" style={{ color: "#aaa", textDecoration: "none" }}>Quên mật khẩu?</Link>
-            <Link href="/vn/account/register" style={{ color: "#ff0036", fontWeight: 700, textDecoration: "none" }}>Đăng ký thành viên →</Link>
+            <Link
+              href={redirectTo !== "/vn/account" ? `/vn/account/register?redirect=${encodeURIComponent(redirectTo)}` : "/vn/account/register"}
+              style={{ color: "#ff0036", fontWeight: 700, textDecoration: "none" }}
+            >
+              Đăng ký thành viên →
+            </Link>
           </div>
         </div>
       </main>

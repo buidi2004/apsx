@@ -56,6 +56,9 @@ export interface PublicReviewDto {
   repliedBy?: string | null;
 }
 
+/** BE trả enum dạng chuỗi ("InStock" | "OutOfStock" | "PreOrder"); giữ union để chịu được cả số cũ. */
+export type StockStatusValue = number | string;
+
 export interface ProductListItemDto {
   id: number;
   slug: string;
@@ -68,7 +71,7 @@ export interface ProductListItemDto {
   price: number;
   oldPrice?: number | null;
   discountLabel: string;
-  stockStatus: number;
+  stockStatus: StockStatusValue;
   isHot: boolean;
   isFeatured: boolean;
 }
@@ -93,10 +96,11 @@ export interface ProductDetailDto {
   price: number;
   oldPrice?: number | null;
   discountLabel: string;
-  stockStatus: number;
+  stockStatus: StockStatusValue;
   storeUrl: string;
   specs: ProductSpecDto[];
   galleryImages?: string[];
+  stockQuantity?: number;
 }
 
 export interface ProductPriceDto {
@@ -105,9 +109,10 @@ export interface ProductPriceDto {
   price: number;
   oldPrice?: number | null;
   discountLabel: string;
-  stockStatus: number;
+  stockStatus: StockStatusValue;
   formattedPrice: string;
   formattedOldPrice?: string | null;
+  stockQuantity?: number;
 }
 
 export interface DealerDto {
@@ -127,7 +132,7 @@ export interface WarrantyCheckDto {
   productModel: string;
   purchaseDate: string;
   expiryDate: string;
-  status: number;
+  status: StockStatusValue;
   statusText: string;
   serviceCenter: string;
 }
@@ -302,6 +307,16 @@ export interface CreateOrderResponse {
   createdAt: string;
 }
 
+export interface CustomerCartItemDto {
+  productId: number;
+  slug: string;
+  name: string;
+  image: string;
+  price: number;
+  quantity: number;
+  selectedSpecs: string;
+}
+
 export interface CustomerProfileDto {
   id: number;
   email: string;
@@ -336,14 +351,19 @@ export function getCustomerUser(): CustomerProfileDto | null {
   }
 }
 
+export const CUSTOMER_AUTH_CHANGED_EVENT = "rog-customer-auth-changed";
+export const CUSTOMER_ORDERS_UPDATED_EVENT = "rog-customer-orders-updated";
+
 export function saveCustomerAuth(auth: CustomerAuthResponse): void {
   window.localStorage.setItem(CUSTOMER_TOKEN_KEY, auth.token);
   window.localStorage.setItem(CUSTOMER_USER_KEY, JSON.stringify(auth.user));
+  window.dispatchEvent(new Event(CUSTOMER_AUTH_CHANGED_EVENT));
 }
 
 export function clearCustomerAuth(): void {
   window.localStorage.removeItem(CUSTOMER_TOKEN_KEY);
   window.localStorage.removeItem(CUSTOMER_USER_KEY);
+  window.dispatchEvent(new Event(CUSTOMER_AUTH_CHANGED_EVENT));
 }
 
 export interface SiteConfigDto {
@@ -382,6 +402,15 @@ export interface SiteConfigDto {
     region: string;
     copyright: string;
   };
+  homeProductsTitle?: string;
+  homeHighlightsTitle?: string;
+  homeArticlesTitle?: string;
+  chatGreeting?: string;
+  termsOfficialSiteHtml?: string;
+  termsPrivacyHtml?: string;
+  navItemsJson?: string;
+  megaMenuJson?: string;
+  groupOverridesJson?: string;
 }
 
 /**
@@ -700,15 +729,63 @@ export const RogApi = {
 
   // ---------- Đơn hàng ----------
   async createOrder(input: CreateOrderInput, token?: string | null): Promise<CreateOrderResponse> {
-    return postJson<CreateOrderResponse>("/public/orders", input, token ?? getCustomerToken());
+    const res = await postJson<CreateOrderResponse>("/public/orders", input, token ?? getCustomerToken());
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event(CUSTOMER_ORDERS_UPDATED_EVENT));
+    }
+    return res;
   },
 
-  async getOrder(orderCode: string): Promise<OrderDto> {
-    return getJsonAuth<OrderDto>(`/public/orders/${encodeURIComponent(orderCode)}`);
+  async getOrder(orderCode: string, token?: string | null): Promise<OrderDto> {
+    return getJsonAuth<OrderDto>(`/public/orders/${encodeURIComponent(orderCode)}`, token ?? getCustomerToken());
   },
 
   async getMyOrders(token?: string | null): Promise<OrderDto[]> {
     return getJsonAuth<OrderDto[]>("/public/orders/mine", token ?? getCustomerToken());
+  },
+
+  // ---------- Đồng bộ giỏ hàng thành viên ----------
+  async getCustomerCart(token?: string | null): Promise<CustomerCartItemDto[]> {
+    const authToken = token ?? getCustomerToken();
+    if (!authToken) return [];
+    try {
+      return await getJsonAuth<CustomerCartItemDto[]>("/public/cart", authToken);
+    } catch {
+      return [];
+    }
+  },
+
+  async syncCustomerCart(
+    items: Array<{ slug: string; quantity: number; selectedSpecs?: string }>,
+    token?: string | null
+  ): Promise<void> {
+    const authToken = token ?? getCustomerToken();
+    if (!authToken) return;
+    try {
+      await fetch(apiUrl("/public/cart"), {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ items }),
+      });
+    } catch {
+      // ignore offline cart sync errors
+    }
+  },
+
+  async clearCustomerCart(token?: string | null): Promise<void> {
+    const authToken = token ?? getCustomerToken();
+    if (!authToken) return;
+    try {
+      await fetch(apiUrl("/public/cart"), {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+    } catch {
+      // ignore
+    }
   },
 
   async subscribeNewsletter(email: string): Promise<boolean> {
@@ -798,6 +875,7 @@ export const RogApi = {
       if (current) {
         window.localStorage.setItem(CUSTOMER_USER_KEY, JSON.stringify({ ...current, ...updated }));
       }
+      window.dispatchEvent(new Event(CUSTOMER_AUTH_CHANGED_EVENT));
     }
     return updated;
   },

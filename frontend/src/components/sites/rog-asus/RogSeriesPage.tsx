@@ -2,10 +2,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useCart } from "@/lib/cart";
 import { RogApi } from "@/lib/api-client";
+import { buildSpecConfigHref, buildSpecHref, type PurchaseProductInput } from "./RogPurchaseBar";
 import "./RogSeriesPage.css";
 
 export type SeriesType = "flow" | "zephyrus" | "strix";
@@ -354,98 +354,157 @@ type FilterGroup = {
 };
 
 export default function RogSeriesPage({ series = "flow" }: { series?: SeriesType }) {
-  const router = useRouter();
   const { addLine } = useCart();
   const [compare, setCompare] = useState<Record<string, boolean>>({});
   const cfg = SERIES_DATA[series] ?? SERIES_DATA.flow;
   const [products, setProducts] = useState(cfg.products);
+  const [addedModel, setAddedModel] = useState<string | null>(null);
+  const [dealOnly, setDealOnly] = useState(false);
+  const [inStockOnly, setInStockOnly] = useState(false);
   const selectedToCompare = products.filter((p) => compare[p.model]);
 
-  const handleBuyNow = (p: SeriesProduct) => {
+  const toPurchaseInput = (p: SeriesProduct): PurchaseProductInput => {
     const numericPrice = parseInt(p.price.replace(/\D/g, ""), 10) || 0;
-    const cleanSlug = p.href.replace(/^\/vn\//, "");
-    addLine({
+    const cleanSlug = p.href.replace(/^\/vn\//, "").replace(/^\/+/, "");
+    return {
       slug: cleanSlug || p.model,
       name: p.name,
       image: p.img,
       price: numericPrice,
+      oldPrice: p.oldPrice ? parseInt(p.oldPrice.replace(/\D/g, ""), 10) || null : null,
+      discountLabel: p.save,
       href: p.href,
+      modelCode: p.model,
+      inStock: p.status === "CÒN HÀNG",
+    };
+  };
+
+  const handleQuickAdd = (p: SeriesProduct) => {
+    const item = toPurchaseInput(p);
+    addLine({
+      slug: item.slug,
+      name: item.name,
+      image: item.image,
+      price: item.price > 0 ? item.price : 29990000,
+      href: item.href,
+      selectedSpecs: item.modelCode,
     });
-    router.push("/vn/checkout");
+    setAddedModel(p.model);
+    setTimeout(() => setAddedModel((cur) => (cur === p.model ? null : cur)), 2500);
   };
 
   useEffect(() => {
     let isCancelled = false;
 
-    // 1. Fetch dynamic products from backend matching category 'laptops'
-    RogApi.getProducts({ category: "laptops", pageSize: 50 })
-      .then((res) => {
-        if (isCancelled || !res?.items || res.items.length === 0) return;
-        const seriesPrefix = `laptops/rog-${series}`;
-        const matchingDb = res.items.filter(
-          (p) =>
-            p.slug.toLowerCase().startsWith(seriesPrefix) ||
-            p.basePath.toLowerCase().includes(`rog-${series}`)
-        );
+    const loadProducts = async () => {
+      let mergedProducts: SeriesProduct[] = [...cfg.products];
 
-        setProducts((current) => {
-          const existingHrefs = new Set(
-            current.map((p) => p.href.replace(/^\/vn\//, "").toLowerCase())
+      // 1. Fetch dynamic products from backend matching laptops series
+      try {
+        const res = await RogApi.getProducts({ pageSize: 200 });
+        if (!isCancelled && res?.items && res.items.length > 0) {
+          const seriesPrefix = `laptops/rog-${series}`;
+          const matchingDb = res.items.filter(
+            (p) =>
+              p.slug.toLowerCase().startsWith(seriesPrefix) ||
+              p.basePath.toLowerCase().includes(`rog-${series}`)
           );
-          const additions: SeriesProduct[] = [];
+
+          const dbByKey = new Map<string, (typeof matchingDb)[number]>();
           for (const dbItem of matchingDb) {
             const cleanBasePath = dbItem.basePath.replace(/^\/vn\//, "").replace(/^\/+/, "");
-            if (
-              !existingHrefs.has(cleanBasePath.toLowerCase()) &&
-              !existingHrefs.has(dbItem.slug.toLowerCase())
-            ) {
-              additions.push({
-                img: dbItem.thumbnailUrl || "/sites/rog-asus/img/hot/strix-scar-18.webp",
-                status: dbItem.stockStatus === 1 ? "TEMPORARILY OUT OF STOCK" : "CÒN HÀNG",
-                deal: dbItem.isHot,
-                name: dbItem.name,
-                model: dbItem.modelCode,
-                specs: [dbItem.tagline || dbItem.name],
-                priceLabel: "Giá trên ASUS estore",
-                price: dbItem.price > 0 ? `${dbItem.price.toLocaleString("vi-VN")} ₫` : "Liên hệ",
-                oldPrice: dbItem.oldPrice ? `${dbItem.oldPrice.toLocaleString("vi-VN")} ₫` : undefined,
-                save: dbItem.discountLabel,
-                cta: "LỰA CHỌN",
-                href: `/vn/${cleanBasePath}`,
-              });
+            if (cleanBasePath) {
+              dbByKey.set(cleanBasePath.toLowerCase(), dbItem);
+            }
+            if (dbItem.slug) {
+              dbByKey.set(dbItem.slug.toLowerCase(), dbItem);
             }
           }
-          return additions.length > 0 ? [...current, ...additions] : current;
-        });
-      })
-      .catch(() => {});
 
-    // 2. Fetch live batch pricing
-    const slugs = cfg.products
-      .map((p) => p.href.replace(/^\/vn\//, ""))
-      .filter((s) => s.startsWith("laptops/"));
-    if (slugs.length === 0) return;
-
-    RogApi.getBatchPricing(slugs).then((prices) => {
-      if (isCancelled || !prices || prices.length === 0) return;
-      const priceMap = new Map(prices.map((pr) => [pr.slug.toLowerCase(), pr]));
-      setProducts((current) =>
-        current.map((item) => {
-          const itemSlug = item.href.replace(/^\/vn\//, "").toLowerCase();
-          const found = priceMap.get(itemSlug);
-          if (found && found.formattedPrice) {
+          const matchedDbItems = new Set<(typeof matchingDb)[number]>();
+          const overridden = cfg.products.map((item) => {
+            const itemSlug = item.href.replace(/^\/vn\//, "").replace(/^\/+/, "").toLowerCase();
+            const dbItem = dbByKey.get(itemSlug);
+            if (!dbItem) return item;
+            matchedDbItems.add(dbItem);
             return {
               ...item,
-              price: found.formattedPrice,
-              oldPrice: found.formattedOldPrice || item.oldPrice,
-              save: found.discountLabel || item.save,
-              status: found.stockStatus === 1 ? "TEMPORARILY OUT OF STOCK" : "CÒN HÀNG",
+              img: dbItem.thumbnailUrl || item.img,
+              name: dbItem.name || item.name,
+              model: dbItem.modelCode || item.model,
+              price: dbItem.price > 0 ? `${dbItem.price.toLocaleString("vi-VN")} ₫` : item.price,
+              oldPrice: dbItem.oldPrice ? `${dbItem.oldPrice.toLocaleString("vi-VN")} ₫` : item.oldPrice,
+              save: dbItem.discountLabel || item.save,
+              status: dbItem.stockStatus === 1 ? "TEMPORARILY OUT OF STOCK" : "CÒN HÀNG",
+              deal: dbItem.isHot,
             };
+          });
+
+          const additions: SeriesProduct[] = [];
+          for (const dbItem of matchingDb) {
+            if (matchedDbItems.has(dbItem)) continue;
+            const cleanBasePath = dbItem.basePath.replace(/^\/vn\//, "").replace(/^\/+/, "") || dbItem.slug;
+            additions.push({
+              img: dbItem.thumbnailUrl || "/sites/rog-asus/img/hot/strix-scar-18.webp",
+              status: dbItem.stockStatus === 1 ? "TEMPORARILY OUT OF STOCK" : "CÒN HÀNG",
+              deal: dbItem.isHot,
+              name: dbItem.name,
+              model: dbItem.modelCode,
+              specs: [dbItem.tagline || dbItem.name],
+              priceLabel: "Giá trên ASUS estore",
+              price: dbItem.price > 0 ? `${dbItem.price.toLocaleString("vi-VN")} ₫` : "Liên hệ",
+              oldPrice: dbItem.oldPrice ? `${dbItem.oldPrice.toLocaleString("vi-VN")} ₫` : undefined,
+              save: dbItem.discountLabel,
+              cta: "LỰA CHỌN",
+              href: `/vn/${cleanBasePath}`,
+            });
           }
-          return item;
-        })
+
+          mergedProducts = [...overridden, ...additions];
+          setProducts(mergedProducts);
+        }
+      } catch {
+        // Fallback to static cfg.products
+      }
+
+      if (isCancelled) return;
+
+      // 2. Fetch live batch pricing for all product slugs (including appended DB items)
+      const slugs = Array.from(
+        new Set(
+          mergedProducts
+            .map((p) => p.href.replace(/^\/vn\//, "").replace(/^\/+/, ""))
+            .filter((s) => s.startsWith("laptops/"))
+        )
       );
-    }).catch(() => {});
+      if (slugs.length === 0) return;
+
+      try {
+        const prices = await RogApi.getBatchPricing(slugs);
+        if (isCancelled || !prices || prices.length === 0) return;
+        const priceMap = new Map(prices.map((pr) => [pr.slug.toLowerCase(), pr]));
+        setProducts((current) =>
+          current.map((item) => {
+            const itemSlug = item.href.replace(/^\/vn\//, "").replace(/^\/+/, "").toLowerCase();
+            const found = priceMap.get(itemSlug);
+            if (found && found.formattedPrice) {
+              return {
+                ...item,
+                price: found.formattedPrice,
+                oldPrice: found.formattedOldPrice || item.oldPrice,
+                save: found.discountLabel || item.save,
+                status: found.stockStatus === 1 ? "TEMPORARILY OUT OF STOCK" : "CÒN HÀNG",
+              };
+            }
+            return item;
+          })
+        );
+      } catch {
+        // Keep existing prices
+      }
+    };
+
+    void loadProducts();
 
     return () => {
       isCancelled = true;
@@ -575,7 +634,17 @@ export default function RogSeriesPage({ series = "flow" }: { series?: SeriesType
                       >
                         <input
                           type="checkbox"
-                          defaultChecked={it.checked}
+                          checked={
+                            it.label === "Deals"
+                              ? dealOnly
+                              : it.label === "In Stock on eShop"
+                              ? inStockOnly
+                              : Boolean(it.checked)
+                          }
+                          onChange={(e) => {
+                            if (it.label === "Deals") setDealOnly(e.target.checked);
+                            else if (it.label === "In Stock on eShop") setInStockOnly(e.target.checked);
+                          }}
                           disabled={it.count === 0}
                         />{" "}
                         <span>{it.label}</span>
@@ -593,8 +662,10 @@ export default function RogSeriesPage({ series = "flow" }: { series?: SeriesType
 
         {/* product cards */}
         <div className="rog-series-cards">
-          {products.map((p) => (
-            <div className="rog-series-card productCard" data-product-id={p.model} key={p.model}>
+          {products
+            .filter((p) => (!dealOnly || p.deal) && (!inStockOnly || p.status === "CÒN HÀNG"))
+            .map((p) => (
+            <div className="rog-series-card productCard" data-product-id={p.model} key={`${p.model}-${p.href}`}>
               <span className="rog-series-status">
                 <span className={`rog-series-status-icon${p.status === "CÒN HÀNG" ? " rog-series-status-in" : " rog-series-status-out"}`} aria-hidden />
                 {p.status}
@@ -623,34 +694,45 @@ export default function RogSeriesPage({ series = "flow" }: { series?: SeriesType
                   </span>
                 )}
               </div>
-              <div className="rog-series-ctas">
-                {p.cta === "MUA NGAY" ? (
+              <div className="rog-series-ctas" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <div style={{ display: "flex", gap: "8px", width: "100%" }}>
+                  <Link
+                    href={buildSpecConfigHref(p.href, toPurchaseInput(p).slug)}
+                    className="rog-series-cta-main"
+                    style={{
+                      cursor: "pointer",
+                      border: "none",
+                      flex: 1,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      textDecoration: "none",
+                      textAlign: "center",
+                    }}
+                  >
+                    CHỌN CẤU HÌNH & MUA
+                  </Link>
                   <button
                     type="button"
-                    className="rog-series-cta-main"
-                    onClick={() => handleBuyNow(p)}
-                    style={{ cursor: "pointer", border: "none" }}
+                    onClick={() => handleQuickAdd(p)}
+                    style={{
+                      cursor: "pointer",
+                      border: "1.5px solid #ff0036",
+                      background: "transparent",
+                      color: "#ff0036",
+                      fontWeight: 800,
+                      fontSize: "12px",
+                      padding: "0 12px",
+                      borderRadius: "2px",
+                    }}
+                    title="Thêm nhanh vào giỏ hàng"
                   >
-                    {p.cta}
+                    {addedModel === p.model ? "✓ ĐÃ THÊM" : "+ GIỎ HÀNG"}
                   </button>
-                ) : p.href.startsWith("/") ? (
-                  <Link className="rog-series-cta-main" href={p.href}>
-                    {p.cta}
-                  </Link>
-                ) : (
-                  <a className="rog-series-cta-main" href={p.href} target="_blank" rel="noreferrer">
-                    {p.cta}
-                  </a>
-                )}
-                {p.href.startsWith("/") ? (
-                  <Link className="rog-series-cta-more" href={p.href}>
-                    XEM THÊM
-                  </Link>
-                ) : (
-                  <a className="rog-series-cta-more" href={p.href} target="_blank" rel="noreferrer">
-                    XEM THÊM
-                  </a>
-                )}
+                </div>
+                <Link className="rog-series-cta-more" href={buildSpecHref(p.href, toPurchaseInput(p).slug)}>
+                  XEM THÔNG SỐ & CẤU HÌNH
+                </Link>
               </div>
               <div className="rog-series-card-foot">
                 <label className="rog-series-compare">

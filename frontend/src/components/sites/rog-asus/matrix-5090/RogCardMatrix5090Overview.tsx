@@ -4,8 +4,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { RogApi } from "@/lib/api-client";
-import { useCart } from "@/lib/cart";
+import { RogApi, type StockStatusValue } from "@/lib/api-client";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 import "../RogProductDetail.css";
 import "./matrix-style.css";
 import { MATRIX_FEATURES_HTML } from "./matrix-html";
@@ -13,12 +13,10 @@ import RogCardMatrix5090PostFeatures from "./RogCardMatrix5090PostFeatures";
 
 export default function RogCardMatrix5090Overview() {
   const router = useRouter();
-  const { addLine } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [livePrice, setLivePrice] = useState<string>("99.990.000 ₫");
   const [priceLabel, setPriceLabel] = useState<string>("Giá trên ASUS estore");
-  const [unitPriceNum, setUnitPriceNum] = useState<number>(99990000);
-  const [stockStatus, setStockStatus] = useState<number>(0);
+  const [stockStatus, setStockStatus] = useState<StockStatusValue>(0);
 
   useEffect(() => {
     RogApi.getBatchPricing(["graphics-cards/rog-matrix/rog-matrix-rtx5090-p32g-30th"])
@@ -29,7 +27,6 @@ export default function RogCardMatrix5090Overview() {
             setLivePrice(item.formattedPrice);
             setPriceLabel("Giá trên ASUS estore");
           }
-          if (item.price) setUnitPriceNum(item.price);
           setStockStatus(item.stockStatus);
         }
       })
@@ -37,19 +34,7 @@ export default function RogCardMatrix5090Overview() {
   }, []);
 
   const handleBuyNow = () => {
-    if (unitPriceNum > 0) {
-      addLine({
-        slug: "graphics-cards/rog-matrix/rog-matrix-rtx5090-p32g-30th",
-        name: "ROG Matrix Platinum GeForce RTX™ 5090 - ASUS 30th Anniversary Edition",
-        image: "/sites/rog-asus/img/vga/hot-matrix-5090.webp",
-        price: unitPriceNum,
-        href: "/vn/graphics-cards/rog-matrix/rog-matrix-rtx5090-p32g-30th",
-        selectedSpecs: "32GB GDDR7 · 800W Dual BTF/12V-2x6 · Quad Fan Liquid Metal",
-      });
-      router.push("/vn/checkout");
-    } else {
-      router.push("/vn/where-to-buy");
-    }
+    router.push(buildSpecConfigHref("/vn/graphics-cards/rog-matrix/rog-matrix-rtx5090-p32g-30th"));
   };
   useEffect(() => {
     // 0. Inject vendor CSS into <head>
@@ -202,7 +187,7 @@ export default function RogCardMatrix5090Overview() {
               className="rog-pd-buy-btn"
               style={{ cursor: "pointer", border: "none" }}
             >
-              {stockStatus === 1 ? "TẠM HẾT HÀNG" : "LỰA CHỌN"}
+              {stockStatus === "OutOfStock" || stockStatus === 1 || stockStatus === "1" ? "TẠM HẾT HÀNG" : "LỰA CHỌN"}
             </button>
             <button
               type="button"

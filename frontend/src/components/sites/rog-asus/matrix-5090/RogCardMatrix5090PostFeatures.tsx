@@ -4,6 +4,8 @@
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { RogApi, type PublicReviewDto } from "@/lib/api-client";
+import { useCart, formatVnd } from "@/lib/cart";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 
 type Award = {
   id: string;
@@ -120,6 +122,8 @@ const DISCLAIMERS: string[] = [
 ];
 
 export default function RogCardMatrix5090PostFeatures() {
+  const { addLine } = useCart();
+  const [addedKey, setAddedKey] = useState<string | null>(null);
   const [activeVideoModal, setActiveVideoModal] = useState<string | null>(null);
 
   // Live reviews state
@@ -392,45 +396,89 @@ export default function RogCardMatrix5090PostFeatures() {
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "24px" }}>
-          {RELATED_PRODUCTS.map((prod) => (
-            <Link
-              key={prod.id}
-              href={prod.href}
-              style={{
-                backgroundColor: "#141414",
-                border: "1px solid #262626",
-                borderRadius: "8px",
-                overflow: "hidden",
-                textDecoration: "none",
-                display: "flex",
-                flexDirection: "column",
-                transition: "border-color 0.2s, transform 0.2s",
-              }}
-            >
-              <div style={{ width: "100%", height: "200px", backgroundColor: "#080808", display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
-                <img
-                  src={prod.img}
-                  alt={prod.name}
-                  style={{ maxHeight: "100%", maxWidth: "100%", objectFit: "contain" }}
-                />
-              </div>
-              <div style={{ padding: "24px", flexGrow: 1, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-                <div>
-                  <h4 style={{ fontSize: "18px", fontWeight: 700, color: "#fff", lineHeight: 1.4 }}>
-                    {prod.name}
-                  </h4>
-                  <p style={{ fontSize: "13px", color: "#888", marginTop: "8px", lineHeight: 1.5 }}>
-                    {prod.tagline}
-                  </p>
+          {RELATED_PRODUCTS.map((prod) => {
+            const slug = prod.href.replace(/^\/vn\//, "").replace(/^\/+|\/+$/g, "") || prod.id;
+            const isAdded = addedKey === prod.id;
+            return (
+              <div
+                key={prod.id}
+                style={{
+                  backgroundColor: "#141414",
+                  border: "1px solid #262626",
+                  borderRadius: "8px",
+                  overflow: "hidden",
+                  display: "flex",
+                  flexDirection: "column",
+                }}
+              >
+                <Link href={prod.href} style={{ textDecoration: "none", color: "inherit", display: "block" }}>
+                  <div style={{ width: "100%", height: "200px", backgroundColor: "#080808", display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
+                    <img
+                      src={prod.img}
+                      alt={prod.name}
+                      style={{ maxHeight: "100%", maxWidth: "100%", objectFit: "contain" }}
+                    />
+                  </div>
+                  <div style={{ padding: "20px 20px 8px" }}>
+                    <h4 style={{ fontSize: "18px", fontWeight: 700, color: "#fff", lineHeight: 1.4, margin: 0 }}>
+                      {prod.name}
+                    </h4>
+                    <p style={{ fontSize: "13px", color: "#888", marginTop: "8px", lineHeight: 1.5, marginBottom: 0 }}>
+                      {prod.tagline}
+                    </p>
+                  </div>
+                </Link>
+                <div style={{ padding: "10px 20px 20px", marginTop: "auto", display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <div style={{ fontSize: "14px", fontWeight: 800, color: "#ff0036" }}>
+                    {formatVnd(18990000)}
+                  </div>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <Link
+                      href={buildSpecConfigHref(prod.href, slug)}
+                      style={{
+                        flex: 1,
+                        padding: "9px 8px",
+                        background: "#ff0036",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: "3px",
+                        fontSize: "11.5px",
+                        fontWeight: 800,
+                        textAlign: "center",
+                        textDecoration: "none",
+                      }}
+                    >
+                      CHỌN CẤU HÌNH
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        addLine({ slug, name: prod.name, image: prod.img, price: 18990000, href: prod.href }, 1);
+                        setAddedKey(prod.id);
+                        window.setTimeout(() => setAddedKey((prev) => (prev === prod.id ? null : prev)), 1500);
+                      }}
+                      style={{
+                        flex: 1,
+                        padding: "9px 8px",
+                        background: isAdded ? "#166534" : "#1c1c24",
+                        color: "#fff",
+                        border: `1px solid ${isAdded ? "#22c55e" : "#3a3a46"}`,
+                        borderRadius: "3px",
+                        fontSize: "12px",
+                        fontWeight: 800,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {isAdded ? "✓ ĐÃ THÊM" : "+ GIỎ HÀNG"}
+                    </button>
+                  </div>
+                  <Link href={prod.href} style={{ color: "#ccc", fontSize: "12px", fontWeight: 700, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                    CHI TIẾT <span>›</span>
+                  </Link>
                 </div>
-                <div style={{ marginTop: "16px" }}>
-                  <span style={{ color: "#ff0036", fontSize: "13px", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                    TÌM HIỂU THÊM <span>›</span>
-                  </span>
-                </div>
               </div>
-            </Link>
-          ))}
+            );
+          })}
         </div>
       </section>
 

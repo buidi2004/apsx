@@ -4,8 +4,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useCart } from "@/lib/cart";
 import { RogApi } from "@/lib/api-client";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 import "../RogProductDetail.css";
 import "./duo-style.css";
 import { DUO_FEATURES_HTML } from "./duo-html";
@@ -13,21 +13,11 @@ import RogZephyrusDuo2026PostFeatures from "./RogZephyrusDuo2026PostFeatures";
 
 export default function RogZephyrusDuo2026Overview() {
   const router = useRouter();
-  const { addLine } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [livePrice, setLivePrice] = useState("189.990.000 ₫");
-  const [unitPriceNum, setUnitPriceNum] = useState(189990000);
 
   const handleBuyNow = () => {
-    addLine({
-      slug: "laptops/rog-zephyrus/rog-zephyrus-duo-2026",
-      name: "ROG Zephyrus Duo (2026)",
-      image: "/sites/rog-asus/img/hot/zephyrus-duo.webp",
-      price: unitPriceNum,
-      href: "/vn/laptops/rog-zephyrus/rog-zephyrus-duo-2026",
-      selectedSpecs: "Dual OLED / RTX 5090",
-    });
-    router.push("/vn/checkout");
+    router.push(buildSpecConfigHref("/vn/laptops/rog-zephyrus/rog-zephyrus-duo-2026"));
   };
 
   useEffect(() => {
@@ -35,7 +25,6 @@ export default function RogZephyrusDuo2026Overview() {
       .then((res) => {
         if (res && res.length > 0 && res[0].formattedPrice) {
           setLivePrice(res[0].formattedPrice);
-          if (res[0].price) setUnitPriceNum(res[0].price);
         }
       })
       .catch(() => {});

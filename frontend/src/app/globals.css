@@ -128,3 +128,30 @@
     @apply font-sans;
   }
 }
+
+.shadcn-admin-theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
+}
+
+@media (min-width: 768px) {
+  .shadcn-admin-theme [data-slot="table"] th.text-right:last-child,
+  .shadcn-admin-theme [data-slot="table"] td.text-right:last-child {
+    position: sticky;
+    right: 0;
+    z-index: 10;
+    background-color: var(--card);
+    box-shadow: -8px 0 12px -8px oklch(0 0 0 / 0.16);
+  }
+
+  .shadcn-admin-theme [data-slot="table"] tr:hover td.text-right:last-child {
+    background-color: var(--muted);
+  }
+
+  .shadcn-admin-theme [data-slot="dialog-content"] [data-slot="table"] th.text-right:last-child,
+  .shadcn-admin-theme [data-slot="dialog-content"] [data-slot="table"] td.text-right:last-child {
+    position: static;
+    background-color: transparent;
+    box-shadow: none;
+  }
+}

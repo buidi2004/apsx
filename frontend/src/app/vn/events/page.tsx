@@ -47,7 +47,7 @@ export default async function EventsPage() {
   let campaigns = CAMPAIGNS;
   try {
     const live = await RogApi.getCampaigns();
-    if (live && live.length > 0) {
+    if (Array.isArray(live)) {
       campaigns = live;
     }
   } catch {}
@@ -127,11 +127,11 @@ export default async function EventsPage() {
                   boxShadow: "0 8px 30px rgba(0,0,0,0.5)",
                 }}
               >
-                <div style={{ minHeight: "260px" }}>
+                <div style={{ minHeight: "240px", background: "#09090d", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   <img
                     src={c.img}
                     alt={c.title}
-                    style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                    style={{ width: "100%", height: "auto", maxHeight: "360px", objectFit: "contain", display: "block" }}
                   />
                 </div>
 

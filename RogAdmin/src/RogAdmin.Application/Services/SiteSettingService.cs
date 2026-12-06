@@ -15,7 +15,15 @@ public class SiteSettingService(
         var settings = await repository.Query().AsNoTracking()
             .OrderBy(s => s.Key)
             .ToListAsync(ct);
-        return settings.Select(ToDto).ToList();
+        var map = settings.ToDictionary(s => s.Key, ToDto, StringComparer.OrdinalIgnoreCase);
+        foreach (var k in SiteSettingKeys.All)
+        {
+            if (!map.ContainsKey(k))
+            {
+                map[k] = new SiteSettingDto { Key = k, Value = string.Empty };
+            }
+        }
+        return map.Values.OrderBy(s => s.Key).ToList();
     }
 
     public async Task<SiteSettingDto> GetAsync(string key, CancellationToken ct = default)
@@ -50,12 +58,24 @@ public class SiteSettingService(
 
         foreach (var item in settings)
         {
-            var setting = await FindByKeyAsync(item.Key, ct)
-                          ?? throw AppException.NotFound($"Cấu hình '{item.Key}'");
-            // JSON "value": null không được phép phá cột NOT NULL — quy về chuỗi rỗng
-            setting.Value = item.Value ?? string.Empty;
-            setting.UpdatedAt = now;
-            repository.Update(setting);
+            var setting = await FindByKeyAsync(item.Key, ct);
+            if (setting == null)
+            {
+                setting = new SiteSetting
+                {
+                    Key = item.Key.Trim(),
+                    Value = item.Value ?? string.Empty,
+                    UpdatedAt = now,
+                };
+                await repository.AddAsync(setting, ct);
+            }
+            else
+            {
+                // JSON "value": null không được phép phá cột NOT NULL — quy về chuỗi rỗng
+                setting.Value = item.Value ?? string.Empty;
+                setting.UpdatedAt = now;
+                repository.Update(setting);
+            }
             updated.Add(ToDto(setting));
         }
 

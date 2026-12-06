@@ -53,10 +53,9 @@ export default async function AboutRogPage() {
     aboutData?.manifestoText ||
     "Republic of Gamers là nền tảng uy tín cho phép theo đuổi sự hoàn hảo và không ngừng thúc đẩy giới hạn. Mỗi vết sẹo chiến tích là một huy chương danh dự—cái giá của chiến thắng. Chúng tôi tôn vinh những người dám phiêu lưu và đối mặt với nỗi sợ hãi của chính mình. Nếu bạn cam kết sẽ là chính mình và chiến đấu vì đồng đội, Republic of Gamers trông cậy vào bạn.";
 
-  const stories =
-    aboutData?.stories && aboutData.stories.length > 0
-      ? aboutData.stories
-      : DEFAULT_STORIES;
+  const stories = Array.isArray(aboutData?.stories)
+    ? aboutData.stories
+    : DEFAULT_STORIES;
 
   return (
     <div className="rog-page">

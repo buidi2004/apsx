@@ -13,15 +13,19 @@ export default function RogPromoBar() {
   const [promo, setPromo] = useState(DEFAULT_PROMO);
 
   useEffect(() => {
-    RogApi.getSiteConfig().then((cfg) => {
-      if (cfg?.promoBar?.text) {
-        setPromo({
-          text: cfg.promoBar.text,
-          url: cfg.promoBar.url || "/vn/store",
-        });
-      }
-    });
+    RogApi.getSiteConfig()
+      .then((cfg) => {
+        if (cfg?.promoBar) {
+          setPromo({
+            text: cfg.promoBar.text ?? "",
+            url: cfg.promoBar.url || "/vn/store",
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  if (!promo.text.trim()) return null;
 
   return (
     <a

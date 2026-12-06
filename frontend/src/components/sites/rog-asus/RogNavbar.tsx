@@ -1,10 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import "./RogNavbar.css";
 import RogSearchOverlay from "./universal/RogSearchOverlay";
-import { RogApi, saveCustomerAuth, getCustomerUser, clearCustomerAuth, type CustomerProfileDto } from "@/lib/api-client";
+import {
+  RogApi,
+  saveCustomerAuth,
+  getCustomerUser,
+  getCustomerToken,
+  clearCustomerAuth,
+  CUSTOMER_AUTH_CHANGED_EVENT,
+  CUSTOMER_ORDERS_UPDATED_EVENT,
+  type CustomerProfileDto,
+  type OrderDto,
+} from "@/lib/api-client";
 import { useCart } from "@/lib/cart";
 
 type NavItem = {
@@ -75,47 +85,35 @@ const MEGA_COLUMNS: { col: number; items: MegaItem[] }[] = [
   },
 ];
 
-/* ROG "REPUBLIC OF GAMERS" wordmark (extracted from source header svg-0) */
-function RogWordmark() {
+/* Brand Logo (Đồng Tháp DIVO) */
+function BrandWordmark() {
   return (
-    <svg
-      viewBox="0 0 200 37"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path
-        fill="#e60012"
-        d="M22.2 29.1c.8.5 1.6 1 2.4 1.4 8.6 3.8 21.3 6.1 23.7 5.3C55 33.6 62.5 19.5 64.8 13c0 0-7 2.8-14.1 6.1-5.9 2.8-12.4 6-12.4 6l16.5-5s-4.4 10.4-10.2 11.6c-5.8 1.2-16-2.9-16-2.9.8-.7 11.6-8.6 36.8-18.9 1.1-.8 1.8-2.1 2-3.4-5.8.6-11.4 2.3-16.7 4.8-10.6 5-28.5 17.8-28.5 17.8zM3.8 24c1.8 2.3 9.2 4.2 10.2 4.4-4.6-3.2-14-12-14-12 1 2.7 2.3 5.2 3.8 7.6z"
-      />
-      <path
-        fill="#e60012"
-        d="M25.6 22.9C30.5 19.3 47.9 4.6 64.7.6c0 0-8.8-1.4-21.3 2.5-4.5 1.4-11 7.7-23.1 19.4-1.6.9-7.5-2.5-10.9-4.1 0 0 5.6 8.9 7.6 11.5 3 4.1 8.5 6.5 8.5 6.5-.5-.5-4.3-4.5-5.4-6.8-.7-1.1.1-2.7 5.5-6.7z"
-      />
-      <path
-        fill="#e60012"
-        d="M127.9 6.8h-3v8.9h-5.6V6.8h-3v10.4h11.6zM152.9 15.6h-7.5V6.8h-3.1v10.4h9.2zM154.2 6.8h3.1v10.4h-3.1zM191.7 8.3h6.9l1.4-1.5h-11.4v10.4h3.1v-5.1h6.7l1.2-1.6h-7.9zM106.6 13.8h8.3V7.6c0-.4-.3-.8-.7-.8h-10.7v10.3h3.1v-3.3zm0-5.5h5c.1 0 .3 0 .3.5v3.5h-5.3v-4zM140.7 10.8h-.9v-3c0-.6-.3-1-.8-1h-9.7v10.4h11.3l.1-6.4zm-3.1 4.8h-5.2v-3.3h5.2v3.3zm0-4.8h-5.2V8.3h4.9c.3 0 .3.4.3.5v2zM100.5 8.3l1.6-1.5H90.5v10.3h11.6l-1.6-1.5h-6.9v-2.8h7.8v-1.7h-7.8V8.3zM162 8.3h7l1.5-1.5h-11.6v10.3H169l1.5-1.5H162zM154 24.5l1.3-1.5h-11.8v5.6h8.5v3.1h-8.9l1.9 1.6h10.2V27h-8.6v-2.5zM100.6 23h-11v10.3h3.1v-4.4h5.5v4.4h3.1v-9.4c.1-.4-.2-.8-.7-.9zm-2.4 4.4h-5.4v-2.9h5.1c.3 0 .3.3.3.5v2.4zM127.2 24.5l1.6-1.5h-11.7v10.3h11.7l-1.6-1.5h-7V29h7.9v-1.7h-7.9v-2.8zM86.4 24.6L88 23H75.8v10.3h11.8v-5.6h-3.1v4.1H79v-7.2zM103 23v10.4h3.2v-6l3 2.1 3.1-2.1v6h3.1V23l-6.2 4.1zM141.8 28.9v-5c0-.5-.3-1-.8-1h-11.2v10.4h3.1v-8.8h5.4c.3 0 .3.3.3.5v2h-5.1l5.6 6.3h3.7l-3.9-4.4h2.9zM88.7 14.1V7.8c0-.5 0-1-.6-1H75.8V14l3.2 3.5V8.3h6c.4 0 .5.1.5.5v3.3h-5.3l8.5 8.9v-3.5L85.5 14h3.2zM186.1 6.8h-10.5v7.5l2.5 2.9h8.7V7.6c0-.4-.3-.8-.7-.8zm-2.4 8.8h-3.3l-1.7-2V8.3h5v7.3z"
-      />
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src="/sites/rog-asus/img/dong-thap-divo-logo.png"
+      alt="Đồng Tháp DIVO"
+      className="rog-nav-logo-img"
+      width={111}
+      height={38}
+      style={{
+        display: "block",
+        height: "36px",
+        maxHeight: "36px",
+        width: "auto",
+        maxWidth: "155px",
+        objectFit: "contain",
+      }}
+      draggable={false}
+    />
   );
 }
 
-/* ASUS wordmark (extracted from source header svg-8, rendered white) */
-function AsusWordmark() {
+/* DINO wordmark (right header brand mark replacing ASUS) */
+function DinoWordmark() {
   return (
-    <svg
-      viewBox="0 0 71.418 15.556"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path
-        fill="currentColor"
-        stroke="rgba(0,0,0,0)"
-        strokeMiterlimit={10}
-        d="M52.803 15.056l.009-3.84h13.593a1.609 1.609 0 00.649-.183.818.818 0 00.256-.578c0-.737-.613-.769-.921-.785l-9.882-.815A4.615 4.615 0 0154.3 7.812a3.758 3.758 0 01-1.271-2.052s12.766.746 14.184.877a4.359 4.359 0 013.618 3.351 6.077 6.077 0 01-.022 1.57 4.233 4.233 0 01-4.008 3.5zm-12.767-.017l-.354-.025a4.216 4.216 0 01-3.621-3.534v-.609a5.825 5.825 0 01-.077.656 4.261 4.261 0 01-3.52 3.5h-18.3v-9.8l3.8.276v5.738h13.688a.768.768 0 00.807-.74c.007-.738-.562-.814-.864-.828 0 0-9.444-.774-9.782-.806a4.988 4.988 0 01-2.284-1.074 3.976 3.976 0 01-1.2-2.258s12.694 1 14.119 1.129c2.392.221 3.494 2.753 3.59 3.327 0 0 .008.059.015.164V4.642l3.881.278v5.078a1.23 1.23 0 001.119 1.273h6.6a1.264 1.264 0 001.267-1.285v-4.46l3.843.227v5.358c0 3.627-3.817 3.931-3.817 3.931zM.918 15.021L7.651 4.597l4.341.458-6.472 9.966zM52.803 4.363v-.311a5.491 5.491 0 01.973-2A4.27 4.27 0 0156.918.5h14v3.866zm-3.937 0V.519h3.909v3.844zm-12.844 0V.519h3.912v3.844zm-28.216 0s1.589-2.59 1.983-3.1a1.682 1.682 0 011.4-.738h6.946v3.527a5.5 5.5 0 01.977-2A4.252 4.252 0 0122.253.496h13.086v3.863z"
-      />
-    </svg>
+    <span className="rog-nav-dino" aria-hidden="true">
+      DINO
+    </span>
   );
 }
 
@@ -213,28 +211,81 @@ function UserIcon() {
   );
 }
 
+function getOrderNotifKey(order: Pick<OrderDto, "orderCode" | "status">): string {
+  return `${order.orderCode}:${order.status}`;
+}
+
+function getOrderNotifStorageKey(email?: string): string {
+  return `rog_read_notifs_${(email || "guest").toLowerCase()}`;
+}
+
+function loadReadNotifKeys(email?: string): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(getOrderNotifStorageKey(email));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function formatNotifMessage(order: OrderDto): { title: string; color: string } {
+  switch (order.status) {
+    case "Confirmed":
+      return { title: "Admin đã duyệt & xác nhận đơn hàng", color: "#38bdf8" };
+    case "Shipping":
+      return {
+        title: order.shippingCarrier
+          ? `Đang giao qua ${order.shippingCarrier}${order.trackingNumber ? ` · Mã vận đơn ${order.trackingNumber}` : ""}`
+          : "Đơn hàng đang trên đường giao đến bạn",
+        color: "#f59e0b",
+      };
+    case "Completed":
+      return { title: "Đơn hàng đã hoàn tất giao hàng", color: "#22c55e" };
+    case "Cancelled":
+      return { title: "Đơn hàng đã bị hủy", color: "#ef4444" };
+    default:
+      return { title: "Đơn hàng mới đang chờ Admin xác nhận", color: "#a1a1aa" };
+  }
+}
+
 export default function RogNavbar() {
   const { count: cartCount, ready: cartReady } = useCart();
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [megaOpen, setMegaOpen] = useState(false);
   const [userModalOpen, setUserModalOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [orderNotifs, setOrderNotifs] = useState<OrderDto[]>([]);
+  const [readNotifKeys, setReadNotifKeys] = useState<string[]>([]);
+  const [notifLoading, setNotifLoading] = useState(false);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const [loggedInUser, setLoggedInUser] = useState<CustomerProfileDto | null>(null);
+  const [navItems, setNavItems] = useState(NAV_ITEMS);
   const [megaColumns, setMegaColumns] = useState(MEGA_COLUMNS);
   const megaTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     RogApi.getSiteConfig()
       .then((cfg) => {
         const configRecord = cfg as Record<string, unknown> | undefined;
-        if (configRecord && typeof configRecord.megaMenuJson === "string") {
+        if (configRecord && typeof configRecord.megaMenuJson === "string" && configRecord.megaMenuJson.trim()) {
           try {
             const parsed = JSON.parse(configRecord.megaMenuJson);
-            if (Array.isArray(parsed) && parsed.length > 0) {
+            if (Array.isArray(parsed)) {
               setMegaColumns(parsed);
+            }
+          } catch {}
+        }
+        if (configRecord && typeof configRecord.navItemsJson === "string" && configRecord.navItemsJson.trim()) {
+          try {
+            const parsedNav = JSON.parse(configRecord.navItemsJson);
+            if (Array.isArray(parsedNav)) {
+              setNavItems(parsedNav);
             }
           } catch {}
         }
@@ -242,14 +293,93 @@ export default function RogNavbar() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    const saved = getCustomerUser();
-    if (saved) {
-      queueMicrotask(() => {
-        setLoggedInUser(saved);
-      });
+  const refreshOrderNotifs = useCallback(async (userOverride?: CustomerProfileDto | null) => {
+    const token = getCustomerToken();
+    const user = userOverride !== undefined ? userOverride : getCustomerUser();
+    if (!token || !user) {
+      setOrderNotifs([]);
+      setReadNotifKeys([]);
+      return;
+    }
+    setNotifLoading(true);
+    try {
+      const orders = await RogApi.getMyOrders(token);
+      setOrderNotifs(Array.isArray(orders) ? orders : []);
+      setReadNotifKeys(loadReadNotifKeys(user.email));
+    } catch {
+      // Keep previous notifications on transient network error
+    } finally {
+      setNotifLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    const syncAuth = () => {
+      const saved = getCustomerUser();
+      setLoggedInUser(saved);
+      if (saved) {
+        setReadNotifKeys(loadReadNotifKeys(saved.email));
+        void refreshOrderNotifs(saved);
+      } else {
+        setOrderNotifs([]);
+        setReadNotifKeys([]);
+      }
+    };
+
+    queueMicrotask(syncAuth);
+
+    const onAuthChange = () => syncAuth();
+    const onOrdersUpdated = () => void refreshOrderNotifs();
+    const onFocus = () => {
+      if (getCustomerToken()) void refreshOrderNotifs();
+    };
+
+    window.addEventListener(CUSTOMER_AUTH_CHANGED_EVENT, onAuthChange);
+    window.addEventListener(CUSTOMER_ORDERS_UPDATED_EVENT, onOrdersUpdated);
+    window.addEventListener("focus", onFocus);
+
+    const interval = window.setInterval(() => {
+      if (getCustomerToken()) void refreshOrderNotifs();
+    }, 20000);
+
+    return () => {
+      window.removeEventListener(CUSTOMER_AUTH_CHANGED_EVENT, onAuthChange);
+      window.removeEventListener(CUSTOMER_ORDERS_UPDATED_EVENT, onOrdersUpdated);
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(interval);
+    };
+  }, [refreshOrderNotifs]);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (notifContainerRef.current && !notifContainerRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setNotifOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [notifOpen]);
+
+  const unreadNotifCount = loggedInUser
+    ? orderNotifs.filter((o) => !readNotifKeys.includes(getOrderNotifKey(o))).length
+    : 0;
+
+  const markNotifRead = (keys: string[]) => {
+    if (!loggedInUser || keys.length === 0) return;
+    const merged = Array.from(new Set([...readNotifKeys, ...keys]));
+    setReadNotifKeys(merged);
+    try {
+      window.localStorage.setItem(getOrderNotifStorageKey(loggedInUser.email), JSON.stringify(merged));
+    } catch {}
+  };
 
   const handleMouseEnter = () => {
     if (megaTimeoutRef.current) {
@@ -290,13 +420,13 @@ export default function RogNavbar() {
         <Link
           className="rog-nav-logo"
           href="/"
-          aria-label="Republic of Gamers Việt Nam — Trang chủ"
+          aria-label="Đồng Tháp DIVO — Trang chủ"
         >
-          <RogWordmark />
+          <BrandWordmark />
         </Link>
 
         <nav className="rog-nav-menu" aria-label="Điều hướng chính">
-          {NAV_ITEMS.map((item) =>
+          {navItems.map((item) =>
             item.hasMega ? (
               <div
                 key={item.label}
@@ -383,15 +513,13 @@ export default function RogNavbar() {
         </nav>
 
         <div className="rog-nav-right">
-          <a
+          <Link
             className="rog-nav-asus"
-            href="https://www.asus.com/vn/"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="ASUS Việt Nam"
+            href="/"
+            aria-label="DINO — Đồng Tháp DIVO"
           >
-            <AsusWordmark />
-          </a>
+            <DinoWordmark />
+          </Link>
           <span className="rog-nav-divider" aria-hidden="true" />
           <button
             id="searchButton"
@@ -406,13 +534,190 @@ export default function RogNavbar() {
           >
             <SearchIcon />
           </button>
-          <button
-            type="button"
-            className="rog-nav-icon rog-nav-bell"
-            aria-label="Thông báo"
-          >
-            <BellIcon />
-          </button>
+          <div ref={notifContainerRef} style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+            <button
+              type="button"
+              className="rog-nav-icon rog-nav-bell"
+              aria-label={`Thông báo${unreadNotifCount > 0 ? ` (${unreadNotifCount} chưa đọc)` : ""}`}
+              aria-expanded={notifOpen}
+              style={{ position: "relative" }}
+              onClick={() => {
+                const next = !notifOpen;
+                setNotifOpen(next);
+                if (next && loggedInUser) {
+                  void refreshOrderNotifs(loggedInUser);
+                }
+              }}
+            >
+              <BellIcon />
+              {unreadNotifCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    top: "-4px",
+                    right: "-6px",
+                    minWidth: "16px",
+                    height: "16px",
+                    padding: "0 4px",
+                    borderRadius: "8px",
+                    background: "#ff0036",
+                    color: "#fff",
+                    fontSize: "10px",
+                    fontWeight: 800,
+                    lineHeight: "16px",
+                    textAlign: "center",
+                  }}
+                >
+                  {unreadNotifCount > 99 ? "99+" : unreadNotifCount}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div
+                role="dialog"
+                aria-label="Thông báo đơn hàng"
+                style={{
+                  position: "fixed",
+                  top: "64px",
+                  right: "20px",
+                  width: "min(380px, calc(100vw - 24px))",
+                  maxHeight: "460px",
+                  overflowY: "auto",
+                  background: "#111116",
+                  border: "1px solid #2c2c36",
+                  borderTop: "2px solid #ff0036",
+                  borderRadius: "4px",
+                  boxShadow: "0 18px 48px rgba(0,0,0,0.8)",
+                  zIndex: 1200,
+                  color: "#fff",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "12px 14px",
+                    borderBottom: "1px solid #22222a",
+                  }}
+                >
+                  <span style={{ fontSize: "12px", fontWeight: 800, letterSpacing: "1px", textTransform: "uppercase" }}>
+                    Thông báo đơn hàng
+                  </span>
+                  {loggedInUser && unreadNotifCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => markNotifRead(orderNotifs.map(getOrderNotifKey))}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "#ff5c7a",
+                        fontSize: "11px",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Đánh dấu đã đọc
+                    </button>
+                  )}
+                </div>
+
+                {!loggedInUser ? (
+                  <div style={{ padding: "18px 16px", textAlign: "center", fontSize: "13px", color: "#a1a1aa" }}>
+                    <p style={{ margin: "0 0 12px" }}>
+                      Đăng nhập tài khoản thành viên để nhận thông báo duyệt đơn và giao hàng trực tiếp.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        setUserModalOpen(true);
+                      }}
+                      style={{
+                        background: "#ff0036",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: "3px",
+                        padding: "9px 14px",
+                        fontSize: "12px",
+                        fontWeight: 800,
+                        cursor: "pointer",
+                      }}
+                    >
+                      ĐĂNG NHẬP NGAY
+                    </button>
+                  </div>
+                ) : notifLoading && orderNotifs.length === 0 ? (
+                  <div style={{ padding: "20px 16px", fontSize: "13px", color: "#a1a1aa", textAlign: "center" }}>
+                    Đang tải thông báo...
+                  </div>
+                ) : orderNotifs.length === 0 ? (
+                  <div style={{ padding: "20px 16px", fontSize: "13px", color: "#a1a1aa", textAlign: "center" }}>
+                    Bạn chưa có cập nhật đơn hàng nào.
+                  </div>
+                ) : (
+                  <div>
+                    {orderNotifs.slice(0, 12).map((order) => {
+                      const key = getOrderNotifKey(order);
+                      const isUnread = !readNotifKeys.includes(key);
+                      const meta = formatNotifMessage(order);
+                      return (
+                        <Link
+                          key={order.orderCode}
+                          href={`/vn/orders/${order.orderCode}`}
+                          onClick={() => {
+                            markNotifRead([key]);
+                            setNotifOpen(false);
+                          }}
+                          style={{
+                            display: "block",
+                            padding: "12px 14px",
+                            borderBottom: "1px solid #1e1e26",
+                            background: isUnread ? "rgba(255, 0, 54, 0.08)" : "transparent",
+                            textDecoration: "none",
+                            color: "#fff",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "4px" }}>
+                            <span style={{ fontSize: "12px", fontWeight: 800, color: "#fff" }}>
+                              Đơn #{order.orderCode}
+                            </span>
+                            <span style={{ fontSize: "11px", fontWeight: 700, color: meta.color }}>
+                              {isUnread ? "● " : ""}
+                              {order.statusText || order.status}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: "12px", color: "#d4d4d8", lineHeight: 1.4 }}>{meta.title}</div>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "#71717a", marginTop: "6px" }}>
+                            <span>{order.total.toLocaleString("vi-VN")} ₫</span>
+                            <span>{new Date(order.createdAt).toLocaleString("vi-VN")}</span>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                    <Link
+                      href="/vn/account"
+                      onClick={() => setNotifOpen(false)}
+                      style={{
+                        display: "block",
+                        padding: "10px 14px",
+                        textAlign: "center",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                        color: "#ff5c7a",
+                        textDecoration: "none",
+                        background: "#0b0b0f",
+                      }}
+                    >
+                      Xem tất cả đơn hàng của tôi →
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <Link
             className="rog-nav-icon"
             href="/vn/cart"
@@ -461,7 +766,7 @@ export default function RogNavbar() {
         inert={!menuOpen}
       >
         <nav aria-label="Điều hướng chính (di động)">
-          {NAV_ITEMS.map((item) => (
+          {navItems.map((item) => (
             <Link
               key={item.label}
               href={item.href}

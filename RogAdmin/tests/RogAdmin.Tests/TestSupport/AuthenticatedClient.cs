@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+
 namespace RogAdmin.Tests.TestSupport;
 
 /// <summary>

@@ -42,27 +42,36 @@ const AUTO_INTERVAL_MS = 6000;
 
 export default function RogProductCategories() {
   const [categories, setCategories] = useState<RogProduct[]>(PRODUCTS);
+  const [sectionTitle, setSectionTitle] = useState("KHÁM PHÁ SẢN PHẨM CỦA CHÚNG TÔI");
   const [page, setPage] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    RogApi.getCategories().then((data) => {
-      if (data && data.length > 0) {
-        setCategories(
-          data.map((c) => {
-            const rawHref = c.href || "";
-            const cleanHref = rawHref
-              ? rawHref.replace(/^https?:\/\/rog\.asus\.com/, "").replace(/\/+$/, "")
-              : "/vn/laptops-group";
-            return {
-              image: c.image,
-              label: c.label,
-              href: cleanHref.startsWith("/") ? cleanHref : `/${cleanHref}`,
-            };
-          })
-        );
-      }
-    }).catch(() => {});
+    RogApi.getSiteConfig()
+      .then((cfg) => {
+        if (cfg?.homeProductsTitle?.trim()) setSectionTitle(cfg.homeProductsTitle);
+      })
+      .catch(() => {});
+    RogApi.getCategories()
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setCategories(
+            data.map((c) => {
+              const rawHref = c.href || "";
+              const cleanHref = rawHref
+                ? rawHref.replace(/^https?:\/\/rog\.asus\.com/, "").replace(/\/+$/, "")
+                : "/vn/laptops-group";
+              return {
+                image: c.image,
+                label: c.label,
+                href: cleanHref.startsWith("/") ? cleanHref : `/${cleanHref}`,
+              };
+            })
+          );
+          setPage(0);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const totalItems = categories.length;
@@ -98,10 +107,12 @@ export default function RogProductCategories() {
     transform: `translateX(-${startIndex * (100 / VISIBLE_COUNT)}%)`,
   };
 
+  if (categories.length === 0) return null;
+
   return (
     <section className="rog-products">
       <h2 className="rog-section-title rog-products-title">
-        KHÁM PHÁ SẢN PHẨM CỦA CHÚNG TÔI
+        {sectionTitle}
       </h2>
       <p className="rog-products-sub">Unsure which product fits you?</p>
       <p className="rog-products-desc">

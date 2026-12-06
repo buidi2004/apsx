@@ -1,34 +1,97 @@
 import { NextResponse } from "next/server";
 
+const backendUrl =
+  process.env.ROG_BACKEND_INTERNAL_URL || "http://127.0.0.1:5161";
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const q = searchParams.get("q") || "";
+  const q = (searchParams.get("q") || "").trim();
 
-  if (!q.trim()) {
+  if (!q) {
     return NextResponse.json({ result: { obj: [] } });
   }
 
+  const lower = q.toLowerCase();
+
   try {
-    const url = `https://api-rog.asus.com/recent-data/search-api/v1/SuggestionV1/vn/product,campaign,faq,article/5,5,5,5?SearchKey=${encodeURIComponent(
-      q.trim()
-    )}&systemCode=rog`;
+    const [prodRes, artRes, campRes, polRes] = await Promise.all([
+      fetch(
+        `${backendUrl}/api/public/products?search=${encodeURIComponent(q)}&page=1&pageSize=5`,
+        { cache: "no-store" }
+      ).catch(() => null),
+      fetch(`${backendUrl}/api/public/articles?section=listing`, {
+        cache: "no-store",
+      }).catch(() => null),
+      fetch(`${backendUrl}/api/public/campaigns`, { cache: "no-store" }).catch(
+        () => null
+      ),
+      fetch(`${backendUrl}/api/public/warranty-policies`, {
+        cache: "no-store",
+      }).catch(() => null),
+    ]);
 
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
-        Accept: "application/json, text/plain, */*",
-        Referer: "https://rog.asus.com/vn/",
-      },
-      next: { revalidate: 3600 },
-    });
+    const obj: Array<{ type: string; items: unknown[] }> = [];
 
-    if (!res.ok) {
-      return NextResponse.json({ result: { obj: [] } });
+    if (prodRes?.ok) {
+      const pJson = await prodRes.json();
+      const items = (pJson.items || []).map(
+        (p: { name: string; slug: string; thumbnailUrl?: string }) => ({
+          title: p.name,
+          url: `/vn/${p.slug}`,
+          img: p.thumbnailUrl || "",
+        })
+      );
+      if (items.length > 0) obj.push({ type: "product", items });
     }
 
-    const data = await res.json();
-    return NextResponse.json(data);
+    if (artRes?.ok) {
+      const aJson = await artRes.json();
+      const items = (Array.isArray(aJson) ? aJson : [])
+        .filter(
+          (a: { title?: string; tag?: string }) =>
+            a.title?.toLowerCase().includes(lower) ||
+            a.tag?.toLowerCase().includes(lower)
+        )
+        .slice(0, 5)
+        .map((a: { title: string; href: string; img?: string }) => ({
+          title: a.title,
+          url: a.href,
+          img: a.img || "",
+        }));
+      if (items.length > 0) obj.push({ type: "article", items });
+    }
+
+    if (campRes?.ok) {
+      const cJson = await campRes.json();
+      const items = (Array.isArray(cJson) ? cJson : [])
+        .filter((c: { title?: string }) =>
+          c.title?.toLowerCase().includes(lower)
+        )
+        .slice(0, 5)
+        .map((c: { title: string; ctaLink?: string }) => ({
+          title: c.title,
+          url: c.ctaLink || "/vn/events",
+        }));
+      if (items.length > 0) obj.push({ type: "campaign", items });
+    }
+
+    if (polRes?.ok) {
+      const wJson = await polRes.json();
+      const items = (Array.isArray(wJson) ? wJson : [])
+        .filter(
+          (w: { title?: string; description?: string }) =>
+            w.title?.toLowerCase().includes(lower) ||
+            w.description?.toLowerCase().includes(lower)
+        )
+        .slice(0, 4)
+        .map((w: { title: string }) => ({
+          title: w.title,
+          url: "/vn/support",
+        }));
+      if (items.length > 0) obj.push({ type: "faq", items });
+    }
+
+    return NextResponse.json({ result: { obj }, source: "rogadmin" });
   } catch (err) {
     return NextResponse.json({ result: { obj: [] }, error: String(err) });
   }

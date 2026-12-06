@@ -69,7 +69,7 @@ function ArticleCard({ article, big }: { article: Article; big?: boolean }) {
   return (
     <Link className="rog-hl-card" href={article.href}>
       <div className={`rog-hl-card-img${big ? " rog-hl-card-img-big" : ""}`}>
-        <img src={article.img} alt={article.title} />
+        {article.img ? <img src={article.img} alt={article.title} /> : null}
       </div>
       <div className="rog-hl-card-body">
         <span className="rog-hl-card-tag">{article.tag}</span>
@@ -106,26 +106,36 @@ const GLYPHS = [
 
 export default function RogHighlights() {
   const [articles, setArticles] = useState<Article[]>(ARTICLES);
+  const [sectionTitle, setSectionTitle] = useState("ROG HIGHLIGHTS");
   const mobileTrackRef = useRef<HTMLDivElement>(null);
   const [mobilePage, setMobilePage] = useState(0);
 
   useEffect(() => {
-    RogApi.getArticles("highlights").then((data) => {
-      if (data && data.length > 0) {
-        const mapped = data.map((d): Article | null => {
-          if (!d.title) return null;
-          return {
-            img: d.img || "",
-            tag: d.tag || "",
-            title: d.title,
-            overlay: d.overlay || "",
-            date: d.date || "",
-            href: d.href ? d.href.replace("https://rog.asus.com", "") : "",
-          };
-        }).filter((item): item is Article => item !== null);
-        setArticles(mapped);
-      }
-    });
+    RogApi.getSiteConfig()
+      .then((cfg) => {
+        if (cfg?.homeHighlightsTitle?.trim()) setSectionTitle(cfg.homeHighlightsTitle);
+      })
+      .catch(() => {});
+    RogApi.getArticles("highlights")
+      .then((data) => {
+        if (Array.isArray(data)) {
+          const mapped = data
+            .map((d): Article | null => {
+              if (!d.title) return null;
+              return {
+                img: d.img || "",
+                tag: d.tag || "",
+                title: d.title,
+                overlay: d.overlay || "",
+                date: d.date || "",
+                href: d.href ? d.href.replace("https://rog.asus.com", "") : "",
+              };
+            })
+            .filter((item): item is Article => item !== null);
+          setArticles(mapped);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const onMobileScroll = () => {
@@ -134,6 +144,8 @@ export default function RogHighlights() {
     const page = Math.round(el.scrollLeft / el.clientWidth);
     setMobilePage(Math.min(articles.length - 1, Math.max(0, page)));
   };
+
+  if (articles.length === 0) return null;
 
   return (
     <section className="rog-hl rog-highlights-bg">
@@ -149,7 +161,7 @@ export default function RogHighlights() {
       </div>
 
       <div className="rog-hl-inner">
-        <h2 className="rog-hl-title">ROG HIGHLIGHTS</h2>
+        <h2 className="rog-hl-title">{sectionTitle}</h2>
 
         {/* Desktop grid */}
         <div className="rog-hl-grid-cards">

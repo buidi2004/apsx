@@ -12,7 +12,7 @@ cd "$(dirname "$0")"
 
 BACKEND_DIR="RogAdmin/src/RogAdmin.Api"
 FRONTEND_DIR="frontend"
-LOG_DIR=".run"
+LOG_DIR="$(pwd)/.run"
 mkdir -p "$LOG_DIR"
 
 BE_PORT=5161
@@ -42,8 +42,14 @@ echo "Node $(node --version) | dotnet $(dotnet --version)"
 # -------- tiện ích: kiểm tra port đang bị chiếm --------
 check_port() {
   local port="$1" label="$2"
-  if ss -ltn 2>/dev/null | grep -q ":${port} "; then
-    echo "⚠️  Port ${port} (${label}) đang được sử dụng — proceso cũ có thể vẫn chạy. Port mới sẽ được Next/Dotnet gán lại nếu trùng."
+  if command -v lsof >/dev/null 2>&1; then
+    if lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1; then
+      echo "⚠️  Port ${port} (${label}) đang được sử dụng — process cũ có thể vẫn chạy."
+    fi
+  elif command -v ss >/dev/null 2>&1; then
+    if ss -ltn 2>/dev/null | grep -q ":${port} "; then
+      echo "⚠️  Port ${port} (${label}) đang được sử dụng — process cũ có thể vẫn chạy."
+    fi
   fi
 }
 
@@ -72,9 +78,18 @@ MODE="${1:-all}"
 # -------- Backend (RogAdmin .NET API :5161) --------
 start_backend() {
   check_port "$BE_PORT" "backend"
-  echo "🚀 Backend  -> http://localhost:${BE_PORT} (Swagger: /swagger) | log: ${LOG_DIR}/be.log"
-  (cd "$BACKEND_DIR" && ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS="http://localhost:${BE_PORT}" dotnet run --no-launch-profile) \
-    > "${LOG_DIR}/be.log" 2>&1 &
+  echo "🚀 Backend  -> http://localhost:${BE_PORT} (Swagger: /swagger | Health: /health) | log: ${LOG_DIR}/be.log"
+  (
+    cd "$BACKEND_DIR"
+    unset CustomBeforeMicrosoftCommonTargets CustomAfterMicrosoftCommonTargets CustomBeforeMicrosoftCSharpTargets CustomAfterMicrosoftCSharpTargets MSBuildExtensionsPath MSBuildExtensionsPath32 MSBuildExtensionsPath64 MSBuildUserExtensionsPath 2>/dev/null || true
+    export ASPNETCORE_ENVIRONMENT=Development
+    export ASPNETCORE_URLS="http://localhost:${BE_PORT}"
+    if ! dotnet build --disable-build-servers -v q > "${LOG_DIR}/be.log" 2>&1; then
+      echo "⚠️  Build lại sau clean..." >> "${LOG_DIR}/be.log"
+      dotnet build --disable-build-servers --no-incremental -v q >> "${LOG_DIR}/be.log" 2>&1
+    fi
+    exec dotnet run --no-build --no-launch-profile >> "${LOG_DIR}/be.log" 2>&1
+  ) &
   PIDS+=($!)
 }
 
@@ -99,6 +114,7 @@ case "$MODE" in
     echo "🛑 Tắt mọi process apsx đang chạy..."
     pkill -f "RogAdmin.Api" 2>/dev/null || true
     pkill -f "next dev"    2>/dev/null || true
+    pkill -f "bash ./run.sh" 2>/dev/null || true
     echo "✅ Xong."
     exit 0
     ;;
@@ -109,11 +125,21 @@ case "$MODE" in
 esac
 
 # -------- kiểm tra các service sống --------
-sleep 6
+for _ in $(seq 1 15); do
+  be_ok=1
+  fe_ok=1
+  [ "$MODE" = "fe" ] || curl -sf "http://localhost:${BE_PORT}/health" >/dev/null 2>&1 || be_ok=0
+  [ "$MODE" = "be" ] || curl -sf "http://localhost:${FE_PORT}" >/dev/null 2>&1 || fe_ok=0
+  if [ "$be_ok" -eq 1 ] && [ "$fe_ok" -eq 1 ]; then
+    break
+  fi
+  sleep 1
+done
+
 if [ "$MODE" != "fe" ]; then
-  curl -sf "http://localhost:${BE_PORT}/swagger/index.html" >/dev/null 2>&1 \
+  curl -sf "http://localhost:${BE_PORT}/health" >/dev/null 2>&1 \
     && echo "✅ Backend OK  -> http://localhost:${BE_PORT}" \
-    || echo "⏳ Backend chưa phản hồi (đang build lần đầu có thể lâu) — xem ${LOG_DIR}/be.log"
+    || echo "⏳ Backend chưa phản hồi — xem ${LOG_DIR}/be.log"
 fi
 if [ "$MODE" != "be" ]; then
   curl -sf "http://localhost:${FE_PORT}" >/dev/null 2>&1 \

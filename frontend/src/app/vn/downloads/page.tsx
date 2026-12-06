@@ -86,7 +86,7 @@ export default async function DownloadsPage() {
   let softwares = SOFTWARES;
   try {
     const live = await RogApi.getDownloads();
-    if (live && live.length > 0) {
+    if (Array.isArray(live)) {
       softwares = live.map((d) => {
         let features: string[] = [];
         try {
@@ -111,7 +111,7 @@ export default async function DownloadsPage() {
   let wallpapers = WALLPAPERS;
   try {
     const liveWp = await RogApi.getWallpapers();
-    if (liveWp && liveWp.length > 0) {
+    if (Array.isArray(liveWp)) {
       wallpapers = liveWp.map((w) => ({
         title: w.title,
         res: w.res,

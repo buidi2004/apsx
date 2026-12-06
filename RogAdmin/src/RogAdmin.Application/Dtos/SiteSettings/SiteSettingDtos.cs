@@ -40,6 +40,17 @@ public static class SiteSettingKeys
     public const string FooterRegion = "footerRegion";
     public const string FooterCopyright = "footerCopyright";
 
+    // Mở rộng CMS toàn trang (Navbar, Trang chủ, Chat, Điều khoản, Nhóm SP)
+    public const string HomeProductsTitle = "homeProductsTitle";
+    public const string HomeHighlightsTitle = "homeHighlightsTitle";
+    public const string HomeArticlesTitle = "homeArticlesTitle";
+    public const string ChatGreeting = "chatGreeting";
+    public const string TermsOfficialSiteHtml = "termsOfficialSiteHtml";
+    public const string TermsPrivacyHtml = "termsPrivacyHtml";
+    public const string NavItemsJson = "navItemsJson";
+    public const string MegaMenuJson = "megaMenuJson";
+    public const string GroupOverridesJson = "groupOverridesJson";
+
     /// <summary>Toàn bộ khóa hợp lệ (dùng để seed + validate + build site-config).</summary>
     public static readonly IReadOnlyList<string> All =
     [
@@ -49,6 +60,8 @@ public static class SiteSettingKeys
         NewsletterLabel, NewsletterPlaceholder, NewsletterButton,
         BadgeUrl, BadgeImage, BadgeAlt,
         FooterRegion, FooterCopyright,
+        HomeProductsTitle, HomeHighlightsTitle, HomeArticlesTitle, ChatGreeting,
+        TermsOfficialSiteHtml, TermsPrivacyHtml, NavItemsJson, MegaMenuJson, GroupOverridesJson,
     ];
 }
 

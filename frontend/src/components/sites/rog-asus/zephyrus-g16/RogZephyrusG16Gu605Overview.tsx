@@ -4,8 +4,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useCart } from "@/lib/cart";
 import { RogApi } from "@/lib/api-client";
+import { buildSpecConfigHref } from "../RogPurchaseBar";
 import "../RogProductDetail.css";
 import "./g16-style.css";
 import "./subbar.css";
@@ -14,21 +14,11 @@ import RogZephyrusG16PostFeatures from "./RogZephyrusG16PostFeatures";
 
 export default function RogZephyrusG16Gu605Overview() {
   const router = useRouter();
-  const { addLine } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [livePrice, setLivePrice] = useState("73.990.000 ₫");
-  const [unitPriceNum, setUnitPriceNum] = useState(73990000);
 
   const handleBuyNow = () => {
-    addLine({
-      slug: "laptops/rog-zephyrus/rog-zephyrus-g16-2025-gu605",
-      name: "ROG Zephyrus G16 (2025) GU605",
-      image: "/sites/rog-asus/img/detail/gu605-kv.webp",
-      price: unitPriceNum,
-      href: "/vn/laptops/rog-zephyrus/rog-zephyrus-g16-2025-gu605",
-      selectedSpecs: "GU605CX-QR083W / RTX 5090",
-    });
-    router.push("/vn/checkout");
+    router.push(buildSpecConfigHref("/vn/laptops/rog-zephyrus/rog-zephyrus-g16-2025-gu605"));
   };
 
   useEffect(() => {
@@ -36,7 +26,6 @@ export default function RogZephyrusG16Gu605Overview() {
       .then((res) => {
         if (res && res.length > 0 && res[0].formattedPrice) {
           setLivePrice(res[0].formattedPrice);
-          if (res[0].price) setUnitPriceNum(res[0].price);
         }
       })
       .catch(() => {});
