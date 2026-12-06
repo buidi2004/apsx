@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using RogAdmin.Api.Middleware;
@@ -286,8 +288,37 @@ using (var scope = app.Services.CreateScope())
     var provider = resolvedDb.Provider.ToString();
     if (resolvedDb.Provider == DatabaseProviderKind.PostgreSql)
     {
-        var created = await db.Database.EnsureCreatedAsync();
-        app.Logger.LogInformation("PostgreSQL EnsureCreatedAsync: {Created}", created);
+        var conn = db.Database.GetDbConnection();
+        var openedHere = conn.State != System.Data.ConnectionState.Open;
+        if (openedHere) await conn.OpenAsync();
+        bool hasPublicTables;
+        try
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.tables
+                    WHERE table_schema = 'public' AND table_name = 'AdminUsers'
+                );
+                """;
+            hasPublicTables = Convert.ToBoolean(await cmd.ExecuteScalarAsync());
+        }
+        finally
+        {
+            if (openedHere) await conn.CloseAsync();
+        }
+
+        if (!hasPublicTables)
+        {
+            // Supabase đã có sẵn bảng ở schema auth/storage nên EnsureCreatedAsync() trả False và bỏ qua tạo bảng.
+            // Gọi thẳng CreateTablesAsync() để tạo toàn bộ schema RogAdmin trong schema public.
+            await db.GetService<IRelationalDatabaseCreator>().CreateTablesAsync();
+            app.Logger.LogInformation("PostgreSQL CreateTablesAsync completed (created schema tables in public).");
+        }
+        else
+        {
+            app.Logger.LogInformation("PostgreSQL schema public already initialized.");
+        }
     }
     else if (resolvedDb.Provider == DatabaseProviderKind.Sqlite)
     {
