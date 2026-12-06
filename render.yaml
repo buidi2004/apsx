@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: apsx
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: Database__Provider
+        value: Sqlite
+      - key: ConnectionStrings__Sqlite
+        value: Data Source=/app/data/rogadmin.db;Cache=Shared;Mode=ReadWriteCreate;Pooling=True;
+      - key: Jwt__Key
+        generateValue: true
+      - key: SeedDefaultUsers
+        value: "true"
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://apsx.onrender.com,http://localhost:3000

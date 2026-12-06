@@ -1,0 +1,39 @@
+# Git & VCS
+.git
+.gitignore
+.gitmodules
+
+# OS & editors
+.DS_Store
+Thumbs.db
+.vscode
+.idea
+.vs
+
+# Local run logs & tools
+.run
+.zcode
+tools
+docs
+graphify-out
+.playwright-mcp
+diff-reports
+
+# .NET build/db outputs
+**/bin
+**/obj
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/*.user
+**/*.suo
+
+# Exclude heavy frontend files except static sites assets linked by RogAdmin wwwroot/sites
+frontend/*
+!frontend/public
+frontend/public/*
+!frontend/public/sites
+
+# Secrets
+.env
+.env.*

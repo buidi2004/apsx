@@ -119,9 +119,26 @@ builder.Services
 builder.Services.AddAuthorization();
 
 // ---------- CORS cho FE Next.js ----------
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+var configOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+var envOrigins = (Environment.GetEnvironmentVariable("CORS_ALLOWED_ORIGINS") ?? "")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+var allowedOrigins = configOrigins
+    .Concat(envOrigins)
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
-    policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+{
+    if (allowedOrigins.Contains("*"))
+    {
+        policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod();
+    }
+    else if (allowedOrigins.Length > 0)
+    {
+        policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod();
+    }
+}));
 
 // ---------- Swagger (chỉ bật ở Development — không lộ endpoint ra Production) ----------
 builder.Services.AddEndpointsApiExplorer();
@@ -163,18 +180,31 @@ var app = builder.Build();
 // Đọc X-Forwarded-For/Proto từ reverse proxy (nginx/IIS) — nếu không có,
 // đứng sau proxy sẽ bị vòng lặp redirect https và rate-limit gộp chung một IP.
 // Chỉ tin header từ proxy trên máy nội bộ để tránh giả mạo X-Forwarded-For.
+var runningInContainer = string.Equals(
+    Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"),
+    "true",
+    StringComparison.OrdinalIgnoreCase);
+
 var forwardedOptions = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
 };
 forwardedOptions.KnownProxies.Clear();
 forwardedOptions.KnownNetworks.Clear();
-forwardedOptions.KnownProxies.Add(System.Net.IPAddress.Loopback);
-forwardedOptions.KnownProxies.Add(System.Net.IPAddress.IPv6Loopback);
-// Cho phép khai báo thêm IP proxy nội bộ qua cấu hình (vd. nginx trong Docker).
-foreach (var proxy in builder.Configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
+var trustAllProxies = builder.Configuration.GetValue("ReverseProxy:TrustAll", runningInContainer);
+if (trustAllProxies)
 {
-    if (System.Net.IPAddress.TryParse(proxy, out var addr)) forwardedOptions.KnownProxies.Add(addr);
+    forwardedOptions.ForwardLimit = 2;
+}
+else
+{
+    forwardedOptions.KnownProxies.Add(System.Net.IPAddress.Loopback);
+    forwardedOptions.KnownProxies.Add(System.Net.IPAddress.IPv6Loopback);
+    // Cho phép khai báo thêm IP proxy nội bộ qua cấu hình (vd. nginx trong Docker).
+    foreach (var proxy in builder.Configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
+    {
+        if (System.Net.IPAddress.TryParse(proxy, out var addr)) forwardedOptions.KnownProxies.Add(addr);
+    }
 }
 app.UseForwardedHeaders(forwardedOptions);
 
@@ -182,7 +212,10 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();
 }
-app.UseHttpsRedirection();
+if (builder.Configuration.GetValue("HttpsRedirection:Enabled", !runningInContainer))
+{
+    app.UseHttpsRedirection();
+}
 app.UseResponseCompression();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseRateLimiter();
@@ -208,7 +241,14 @@ app.UseAuthorization();
 app.UseOutputCache();
 app.MapControllers();
 
-// ---------- Health check cho monitoring/reverse proxy ----------
+// ---------- Health check cho monitoring/reverse proxy (bao gồm GET / mặc định của Render) ----------
+app.MapGet("/", () => Results.Ok(new
+{
+    service = "RogAdmin API",
+    status = "running",
+    health = "/health",
+    admin = "/admin"
+}));
 app.MapGet("/health", async (RogAdminDbContext db) =>
 {
     try
@@ -243,6 +283,19 @@ using (var scope = app.Services.CreateScope())
     var provider = app.Configuration["Database:Provider"] ?? "SqlServer";
     if (provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
     {
+        var rawConn = app.Configuration.GetConnectionString("Sqlite") ?? "";
+        var csb = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = rawConn };
+        if (csb.TryGetValue("Data Source", out var dsObj) && dsObj is string ds
+            && !string.IsNullOrWhiteSpace(ds)
+            && !ds.Equals(":memory:", StringComparison.OrdinalIgnoreCase))
+        {
+            var dbDir = Path.GetDirectoryName(Path.GetFullPath(ds));
+            if (!string.IsNullOrWhiteSpace(dbDir))
+            {
+                Directory.CreateDirectory(dbDir);
+            }
+        }
+
         await db.Database.EnsureCreatedAsync();
 
         // Bản WIP trước tạo sai bảng/cột (EventCampaigns + CreatedAtUtc/UpdatedAtUtc) làm app crash khi nâng cấp DB cũ.
